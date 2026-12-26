@@ -1,0 +1,409 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  /* 默认电光钴蓝 Cobalt (#3B82F6) + tonal_spot 暗色（由 @material/material-color-utilities 精确生成） */
+  --md-primary: 173 198 255;
+  --md-on-primary: 17 47 96;
+  --md-primary-container: 43 70 120;
+  --md-on-primary-container: 216 226 255;
+  --md-secondary: 191 198 220;
+  --md-on-secondary: 41 48 65;
+  --md-secondary-container: 63 71 89;
+  --md-on-secondary-container: 219 226 249;
+  --md-tertiary: 222 188 223;
+  --md-on-tertiary: 64 40 67;
+  --md-tertiary-container: 88 62 91;
+  --md-on-tertiary-container: 252 215 251;
+  --md-surface: 17 19 24;
+  --md-surface-dim: 17 19 24;
+  --md-surface-bright: 55 57 62;
+  --md-surface-container-lowest: 12 14 19;
+  --md-surface-container-low: 26 27 32;
+  --md-surface-container: 30 31 37;
+  --md-surface-container-high: 40 42 47;
+  --md-surface-container-highest: 51 53 58;
+  --md-on-surface: 226 226 233;
+  --md-on-surface-variant: 196 198 208;
+  --md-outline: 142 144 153;
+  --md-outline-variant: 68 71 79;
+  --md-error: 255 180 171;
+  --md-on-error: 105 0 5;
+  --md-error-container: 147 0 10;
+  --md-on-error-container: 255 218 214;
+  --md-inverse-surface: 226 226 233;
+  --md-inverse-on-surface: 47 48 54;
+  --md-inverse-primary: 68 94 145;
+
+  /* 过渡兼容旧表面变量（映射至 M3 阶梯表面色） */
+  --fl-page-bg: 17 19 24;
+  --fl-card-bg: 26 27 32;
+  --fl-block-bg: 30 31 37;
+  --fl-inset-bg: 40 42 47;
+  --fl-glass-bg: rgb(30 31 37 / 0.92);
+  --fl-glass-border: rgb(68 71 79 / 0.25);
+  --fl-shadow-e1: 0 1px 2px rgba(0, 0, 0, 0.24);
+  --fl-shadow-e2: 0 4px 12px -2px rgba(0, 0, 0, 0.34);
+
+  /* 5 组 HCT 谐和语义徽章默认暗色令牌（Contrast ≥ 7.25:1） */
+  --sem-sage-bg: 0 72 42;
+  --sem-sage-fg: 132 233 175;
+  --sem-sage-border: 33 112 74;
+  --sem-amber-bg: 101 46 17;
+  --sem-amber-fg: 255 201 177;
+  --sem-amber-border: 151 80 44;
+  --sem-rose-bg: 103 42 53;
+  --sem-rose-fg: 255 198 205;
+  --sem-rose-border: 153 75 89;
+  --sem-violet-bg: 56 55 110;
+  --sem-violet-fg: 210 208 255;
+  --sem-violet-border: 93 92 158;
+  --sem-sky-bg: 16 63 108;
+  --sem-sky-fg: 187 214 255;
+  --sem-sky-border: 54 101 155;
+}
+
+@layer base {
+  /* 全局重置默认边框色，杜绝 Tailwind Preflight 残留白线 */
+  *,
+  ::before,
+  ::after {
+    border-color: rgb(var(--md-outline-variant) / 0.30);
+  }
+
+  /* 防止 WebKit 原生控件底色失真（置于 base 层以便 utilities 类如 bg-transparent 正常覆盖） */
+  input,
+  textarea,
+  select {
+    color: rgb(var(--md-on-surface));
+    background-color: rgb(var(--md-surface-container-high));
+  }
+  option {
+    color: rgb(var(--md-on-surface));
+    background-color: rgb(var(--md-surface-container-low));
+  }
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+*::-webkit-scrollbar {
+  display: none;
+}
+
+html,
+body,
+#root {
+  height: 100dvh;
+  width: 100%;
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+  font-family: 'Inter', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+  background-color: rgb(var(--md-surface));
+  color: rgb(var(--md-on-surface));
+}
+
+input,
+textarea,
+[contenteditable="true"],
+.m3-selectable {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+@keyframes m3RippleExpand {
+  0% {
+    opacity: 0.16;
+    transform: scale(0);
+  }
+  65% {
+    opacity: 0.14;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+
+@layer components {
+  /* Material 3 Expressive 纯 Tonal Elevation 容器（无重阴影、无硬描边） */
+  .m3-card {
+    background-color: rgb(var(--md-surface-container-low));
+    border-radius: 16px;
+    contain: layout style;
+  }
+
+  .m3-card-filled {
+    background-color: rgb(var(--md-surface-container));
+    border-radius: 20px;
+    contain: layout style;
+  }
+
+  .m3-hero-card {
+    background-color: rgb(var(--md-surface-container-low));
+    border-radius: 24px;
+    contain: layout style;
+  }
+
+  .m3-block {
+    background-color: rgb(var(--md-surface-container));
+    border-radius: 16px;
+  }
+
+  /* M3 Expressive 分段圆角列表（gap 2px） */
+  .m3-seg-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .m3-seg-item {
+    background-color: rgb(var(--md-surface-container-low));
+    border-radius: 4px;
+  }
+  .m3-seg-item:first-child {
+    border-top-left-radius: 24px;
+    border-top-right-radius: 24px;
+  }
+  .m3-seg-item:last-child {
+    border-bottom-left-radius: 24px;
+    border-bottom-right-radius: 24px;
+  }
+  .m3-seg-item:only-child {
+    border-radius: 24px;
+  }
+
+  /* M3 状态层与轻触涟漪 */
+  .m3-state {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+  }
+  .m3-state::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background-color: currentColor;
+    opacity: 0;
+    pointer-events: none;
+    transform-origin: center;
+    transition: opacity 160ms cubic-bezier(0.2, 0.0, 0, 1.0);
+  }
+  @media (hover: hover) {
+    .m3-state:hover::after {
+      opacity: 0.08;
+    }
+  }
+  .m3-state:focus-visible::after {
+    opacity: 0.12;
+  }
+  .m3-state:active::after {
+    opacity: 0.08;
+  }
+
+  /* 严格 48x48dp 原生图标按钮热区 */
+  .m3-icon-btn {
+    @apply w-12 h-12 rounded-full inline-flex items-center justify-center text-onSurface m3-state;
+  }
+
+  /* 兼容过渡类：去重阴影、去硬白边，映射至 M3 Tonal 表面阶梯 */
+  .fl-card {
+    background-color: rgb(var(--md-surface-container-low));
+    contain: layout style;
+    border-radius: 20px;
+  }
+
+  .fl-paper-card {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 220px;
+    contain: layout style paint;
+  }
+
+  .fl-gpu-scroll {
+    transform: translateZ(0);
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
+  }
+
+  .fl-dashboard-card {
+    background-color: rgb(var(--md-surface-container-low));
+    contain: layout style;
+    border-radius: 24px;
+  }
+
+  .fl-block {
+    background-color: rgb(var(--md-surface-container));
+    border-radius: 16px;
+  }
+
+  .fl-grouped-list {
+    background-color: rgb(var(--md-surface-container-low));
+    contain: layout style;
+    border-radius: 24px;
+    overflow: hidden;
+  }
+
+  .fl-card-active {
+    background-color: rgb(var(--md-primary-container));
+    color: rgb(var(--md-on-primary-container));
+    border-radius: 20px;
+  }
+
+  .fl-pressable {
+    transition: transform 150ms cubic-bezier(0.2, 0.0, 0, 1.0), background-color 160ms ease;
+  }
+  .fl-pressable:active {
+    transform: scale(0.972);
+  }
+
+  .fl-dock-glass {
+    background-color: rgb(var(--md-surface-container) / 0.94);
+    box-shadow: var(--fl-shadow-e2);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+  }
+
+  /* 纯 Tonal Chip 语义徽章（去边框） */
+  .fl-badge-sage {
+    background-color: rgb(var(--sem-sage-bg));
+    color: rgb(var(--sem-sage-fg));
+  }
+
+  .fl-badge-amber {
+    background-color: rgb(var(--sem-amber-bg));
+    color: rgb(var(--sem-amber-fg));
+  }
+
+  .fl-badge-rose {
+    background-color: rgb(var(--sem-rose-bg));
+    color: rgb(var(--sem-rose-fg));
+  }
+
+  .fl-badge-violet {
+    background-color: rgb(var(--sem-violet-bg));
+    color: rgb(var(--sem-violet-fg));
+  }
+
+  .fl-badge-sky {
+    background-color: rgb(var(--sem-sky-bg));
+    color: rgb(var(--sem-sky-fg));
+  }
+
+  .fl-icon-btn {
+    @apply w-12 h-12 rounded-full bg-surfaceContainerHigh inline-flex items-center justify-center text-onSurface m3-state fl-pressable;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes flSubpagePushIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(16%, 0, 0) scale(0.992);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes flSubpagePopIn {
+  0% {
+    opacity: 0.25;
+    transform: translate3d(-10%, 0, 0) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.anim-subpage-push {
+  will-change: transform, opacity;
+  animation: flSubpagePushIn 260ms cubic-bezier(0.2, 0.0, 0, 1.0) both;
+}
+.anim-subpage-pop {
+  will-change: transform, opacity;
+  animation: flSubpagePopIn 240ms cubic-bezier(0.2, 0.0, 0, 1.0) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-subpage-push,
+  .anim-subpage-pop,
+  .m3-state:active::after {
+    animation: none !important;
+  }
+  .fl-pressable {
+    transition: none !important;
+  }
+}
+
+.safe-pt {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.safe-pb {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.safe-pl {
+  padding-left: env(safe-area-inset-left, 0px);
+}
+.safe-pr {
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+/* 英语槽位与划词可点击微光 */
+.en-blank-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 3.4rem;
+  padding: 0.05rem 0.5rem;
+  margin: 0 0.15rem;
+  border-radius: 999px;
+  border-bottom: 2px solid rgb(var(--md-primary));
+  background: rgb(var(--md-primary-container) / 0.45);
+  color: rgb(var(--md-primary));
+  font-weight: 700;
+  font-size: 0.85em;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm 14mm 16mm 14mm;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only-area {
+    display: block !important;
+    width: 100% !important;
+    box-shadow: none !important;
+    border: none !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  .print-question-block {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

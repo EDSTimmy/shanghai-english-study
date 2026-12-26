@@ -1,0 +1,76 @@
+# 前端依赖与构建
+node_modules/
+dist/
+dist-ssr/
+*.local
+.vite/
+
+# 环境变量与签名密钥
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p12
+*.pem
+keystore.properties
+key.properties
+local.properties
+
+# 本地发布包
+releases/
+*.apk
+*.aab
+*.idsig
+*.deb
+*.AppImage
+*.rpm
+*.dmg
+*.msi
+*.exe
+
+# 数据库与日志
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Rust / Tauri
+src-tauri/target/
+src-tauri/WixTools/
+
+# Android / Gradle / Kotlin 缓存与生成副本
+.gradle/
+.kotlin/
+src-tauri/gen/android/.gradle/
+src-tauri/gen/android/.kotlin/
+src-tauri/gen/android/.tauri/
+src-tauri/gen/android/build/
+src-tauri/gen/android/app/build/
+src-tauri/gen/android/app/src/main/jniLibs/
+src-tauri/gen/android/app/src/main/assets/
+src-tauri/gen/android/buildSrc/.gradle/
+src-tauri/gen/android/buildSrc/.kotlin/
+src-tauri/gen/android/buildSrc/build/
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo

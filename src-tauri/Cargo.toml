@@ -1,0 +1,27 @@
+[package]
+name = "engstudy"
+version = "1.0.0"
+description = "沪英研习 · 科学词组记忆与双语词典 (Android)"
+authors = ["timmy"]
+edition = "2021"
+
+[lib]
+name = "engstudy_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-sql = { version = "2", features = ["sqlite"] }
+tauri-plugin-fs = "2"
+tauri-plugin-clipboard-manager = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls", "socks"] }
+tokio = { version = "1", features = ["time", "macros"] }
+anyhow = "1"
+base64 = "0.22"
