@@ -1099,4 +1099,171 @@ describe('沪英研习核心业务与手机端渲染测试套件', () => {
       tabAnimation: 'slide',
     });
   });
+
+  it('8. 跨页链接切至词组无叠层动画冲突，且词典高频搜索与最近缓存支持删除并持久化', async () => {
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      writable: true,
+      value: 390,
+    });
+    Object.defineProperty(window, 'innerHeight', {
+      configurable: true,
+      writable: true,
+      value: 844,
+    });
+
+    const now = Date.now();
+    const seedPhrases = buildEnglishDemoPhrasesSeed(now);
+    const savedExpr = seedPhrases[0].expression;
+
+    const makeDictEntry = (word: string, lookupCount: number, updatedAt: number) => ({
+      word,
+      wordKey: word.toLowerCase(),
+      ukPhonetic: '',
+      usPhonetic: '',
+      examTags: ['上海高考高频'],
+      zhDefinitions: [`v. ${word} 释义`],
+      enDefinitions: [],
+      wordForms: [],
+      phrases: [],
+      sentences: [],
+      synonyms: [],
+      antonyms: [],
+      sources: ['内置上海高考离线核心库'],
+      lookupCount,
+      updatedAt,
+    });
+
+    const seedSnapshot: AppSnapshot = {
+      settings: DEFAULT_APP_SETTINGS,
+      phrases: seedPhrases,
+      reviewRecords: [],
+      dictCache: {
+        resilient: makeDictEntry('resilient', 4, now - 1000),
+        ubiquitous: makeDictEntry('ubiquitous', 3, now - 2000),
+        subtle: makeDictEntry('subtle', 1, now - 3000),
+        [savedExpr.toLowerCase()]: makeDictEntry(savedExpr, 2, now - 500),
+      },
+      deletedTombstones: {},
+    };
+    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(seedSnapshot));
+
+    activeContainer = document.createElement('div');
+    document.body.appendChild(activeContainer);
+    activeRoot = createRoot(activeContainer);
+
+    await act(async () => {
+      activeRoot!.render(React.createElement(App));
+    });
+
+    for (let i = 0; i < 20; i += 1) {
+      if (!activeContainer.textContent?.includes('正在加载「沪英研习」词组库')) break;
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 15));
+      });
+    }
+
+    const navEl = activeContainer.querySelector('nav[aria-label="主导航"]')!;
+    const navButtons = Array.from(navEl.querySelectorAll('button'));
+
+    // 切到词典页
+    await act(async () => {
+      navButtons[2].click();
+    });
+
+    const panels = Array.from(
+      activeContainer.querySelectorAll<HTMLDivElement>('header + div > div'),
+    );
+    const phrasesPanel = panels[1];
+    const dictPanel = panels[2];
+
+    // 1) 验证高频搜索（「多次查询待收藏」）渲染删除按钮，点击单项删除仅删该词并持久化
+    expect(dictPanel.textContent).toContain('多次查询待收藏');
+    expect(dictPanel.textContent).toContain('resilient ×4');
+    expect(dictPanel.textContent).toContain('ubiquitous ×3');
+
+    const deleteHotResilientBtn = dictPanel.querySelector<HTMLButtonElement>(
+      'button[aria-label="删除高频搜索 resilient"]',
+    );
+    expect(deleteHotResilientBtn).not.toBeNull();
+    await act(async () => {
+      deleteHotResilientBtn!.click();
+    });
+
+    expect(dictPanel.textContent).not.toContain('resilient ×4');
+    expect(dictPanel.textContent).toContain('ubiquitous ×3');
+    const persistedAfterSingleDelete = JSON.parse(
+      localStorage.getItem(LOCAL_STORAGE_KEY)!,
+    ) as AppSnapshot;
+    expect(persistedAfterSingleDelete.dictCache.resilient).toBeUndefined();
+    expect(persistedAfterSingleDelete.dictCache.ubiquitous).toBeDefined();
+    expect(persistedAfterSingleDelete.dictCache.subtle).toBeDefined();
+
+    // 2) 点击「清空高频搜索」仅清空高频未收藏项，保留 lookupCount === 1 的最近查词项
+    const clearHotBtn = dictPanel.querySelector<HTMLButtonElement>(
+      'button[aria-label="清空高频搜索"]',
+    );
+    expect(clearHotBtn).not.toBeNull();
+    await act(async () => {
+      clearHotBtn!.click();
+    });
+
+    expect(dictPanel.textContent).not.toContain('多次查询待收藏');
+    expect(dictPanel.textContent).toContain('subtle');
+    const persistedAfterClearHot = JSON.parse(
+      localStorage.getItem(LOCAL_STORAGE_KEY)!,
+    ) as AppSnapshot;
+    expect(persistedAfterClearHot.dictCache.ubiquitous).toBeUndefined();
+    expect(persistedAfterClearHot.dictCache.subtle).toBeDefined();
+
+    // 3) 最近查词缓存也支持单项删除
+    const deleteRecentSubtleBtn = dictPanel.querySelector<HTMLButtonElement>(
+      'button[aria-label="删除查词历史 subtle"]',
+    );
+    expect(deleteRecentSubtleBtn).not.toBeNull();
+    await act(async () => {
+      deleteRecentSubtleBtn!.click();
+    });
+    const persistedAfterRecentDelete = JSON.parse(
+      localStorage.getItem(LOCAL_STORAGE_KEY)!,
+    ) as AppSnapshot;
+    expect(persistedAfterRecentDelete.dictCache.subtle).toBeUndefined();
+
+    // 4) 从词典详情点击「查看词组」跨页跳转至词组详情：无叠层 anim-subpage-push，同步隐藏底栏
+    const savedChipBtn = Array.from(dictPanel.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === savedExpr,
+    );
+    expect(savedChipBtn).toBeDefined();
+    await act(async () => {
+      savedChipBtn!.click();
+    });
+
+    const viewPhraseBtn = Array.from(dictPanel.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('查看词组'),
+    );
+    expect(viewPhraseBtn).toBeDefined();
+    await act(async () => {
+      viewPhraseBtn!.click();
+    });
+
+    expect(phrasesPanel.getAttribute('aria-hidden')).toBe('false');
+    expect(phrasesPanel.style.visibility).toBe('visible');
+    expect(phrasesPanel.textContent).toContain(savedExpr);
+    expect(phrasesPanel.textContent).toContain('返回列表');
+    expect(phrasesPanel.querySelector('.anim-subpage-push')).toBeNull();
+    const navWrapper = navEl.parentElement!;
+    expect(navWrapper.getAttribute('aria-hidden')).toBe('true');
+
+    // 点击「返回列表」后恢复列表与底部导航栏
+    const backToListBtn = Array.from(phrasesPanel.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('返回列表'),
+    );
+    expect(backToListBtn).toBeDefined();
+    await act(async () => {
+      backToListBtn!.click();
+    });
+
+    expect(phrasesPanel.textContent).not.toContain('返回列表');
+    expect(navWrapper.getAttribute('aria-hidden')).toBe('false');
+  });
 });

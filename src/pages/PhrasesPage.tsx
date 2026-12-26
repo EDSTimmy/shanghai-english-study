@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookA,
@@ -44,6 +44,8 @@ export interface PhraseNavIntent {
   phraseKey?: string;
   openCreate?: boolean;
   openFilter?: boolean;
+  resetToList?: boolean;
+  fromCrossTab?: boolean;
 }
 
 interface PhrasesPageProps {
@@ -130,11 +132,13 @@ const RippleButton: React.FC<
   );
 };
 
-const PhraseListItem: React.FC<{
+const LIST_BATCH_SIZE = 40;
+
+const PhraseListItem = React.memo<{
   phrase: PhraseRecord;
   selected: boolean;
-  onSelect: () => void;
-}> = ({ phrase: p, selected, onSelect }) => {
+  onSelect: (id: string) => void;
+}>(({ phrase: p, selected, onSelect }) => {
   const itemRipple = useM3Ripple();
   const audioRipple = useM3Ripple();
   const statusMeta = getPhraseStatusMeta(p);
@@ -149,14 +153,14 @@ const PhraseListItem: React.FC<{
       role="button"
       tabIndex={0}
       onPointerDown={itemRipple.onPointerDown}
-      onClick={onSelect}
+      onClick={() => onSelect(p.id)}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          onSelect();
+          onSelect(p.id);
         }
       }}
-      className={`m3-seg-item m3-state px-4 py-3.5 cursor-pointer transition-colors fl-paper-card space-y-2 ${
+      className={`m3-seg-item m3-state px-4 py-3.5 cursor-pointer transition-colors [contain:layout_style] space-y-2 ${
         selected ? 'bg-secondaryContainer text-onSecondaryContainer' : 'bg-surfaceContainerLow'
       }`}
     >
@@ -238,7 +242,7 @@ const PhraseListItem: React.FC<{
       </div>
     </div>
   );
-};
+});
 
 const PhrasesPageInner: React.FC<PhrasesPageProps> = ({
   phrases,
@@ -259,7 +263,9 @@ const PhrasesPageInner: React.FC<PhrasesPageProps> = ({
 
   const [selectedId, setSelectedId] = useState<string | null>(phrases[0]?.id ?? null);
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
+  const [subpageDirection, setSubpageDirection] = useState<'push' | 'pop' | 'none'>('none');
   const [listCollapsed, setListCollapsed] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(LIST_BATCH_SIZE);
 
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -267,21 +273,31 @@ const PhrasesPageInner: React.FC<PhrasesPageProps> = ({
   const [modalError, setModalError] = useState('');
   const [toast, setToast] = useState('');
 
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+  const deferredCreateTimerRef = useRef<number | null>(null);
   const mobileDetailRef = useRef(mobileDetailOpen);
   mobileDetailRef.current = mobileDetailOpen;
   const lastNavNonceRef = useRef<number>(0);
+
+  const scrollPanelToTop = useCallback(() => {
+    const scroller = rootRef.current?.closest('.fl-gpu-scroll') as HTMLElement | null;
+    if (scroller && scroller.scrollTop > 0) {
+      scroller.scrollTop = 0;
+    }
+  }, []);
 
   const showToast = (msg: string) => {
     setToast(msg);
     window.setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 2600);
   };
 
-  const openCreateModal = () => {
+  const openCreateModal = useCallback(() => {
     setEditingId(null);
     setDraft(createEmptyDraft());
     setModalError('');
     setEditorOpen(true);
-  };
+  }, []);
 
   const openEditModal = (p: PhraseRecord) => {
     setEditingId(p.id);
@@ -308,22 +324,74 @@ const PhrasesPageInner: React.FC<PhrasesPageProps> = ({
     setEditorOpen(true);
   };
 
-  // 处理外部导航意图（打开筛选抽屉、新增抽屉或定位详情）
+  const handleSelectPhraseItem = useCallback(
+    (id: string) => {
+      setSelectedId(id);
+      if (!isSplitLayout) {
+        setSubpageDirection('push');
+        setMobileDetailOpen(true);
+        scrollPanelToTop();
+      }
+    },
+    [isSplitLayout, scrollPanelToTop],
+  );
+
   useEffect(() => {
+    return () => {
+      if (deferredCreateTimerRef.current !== null) {
+        window.clearTimeout(deferredCreateTimerRef.current);
+      }
+    };
+  }, []);
+
+  // 在首帧绘制前同步处理外部导航意图，避免切换动画中途发生二次渲染与叠层动画冲突
+  useLayoutEffect(() => {
     if (!navIntent || navIntent.nonce === lastNavNonceRef.current) return;
     lastNavNonceRef.current = navIntent.nonce;
+
+    if (deferredCreateTimerRef.current !== null) {
+      window.clearTimeout(deferredCreateTimerRef.current);
+      deferredCreateTimerRef.current = null;
+    }
 
     if (navIntent.openFilter) {
       setFilterSheetOpen(true);
       return;
     }
+    if (navIntent.resetToList) {
+      setSubpageDirection('none');
+      setMobileDetailOpen(false);
+      return;
+    }
     if (navIntent.openCreate) {
-      openCreateModal();
+      setSubpageDirection('none');
+      setMobileDetailOpen(false);
+      const canAnimate =
+        typeof Element !== 'undefined' && typeof Element.prototype.animate === 'function';
+      const reduceMotion =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (navIntent.fromCrossTab && canAnimate && !reduceMotion) {
+        deferredCreateTimerRef.current = window.setTimeout(
+          () => {
+            deferredCreateTimerRef.current = null;
+            openCreateModal();
+          },
+          isSplitLayout ? 120 : 220,
+        );
+      } else {
+        openCreateModal();
+      }
       return;
     }
     if (navIntent.phraseId) {
       setSelectedId(navIntent.phraseId);
-      if (!isSplitLayout) setMobileDetailOpen(true);
+      if (!isSplitLayout) {
+        setSubpageDirection(navIntent.fromCrossTab ? 'none' : 'push');
+        setMobileDetailOpen(true);
+        scrollPanelToTop();
+      }
       return;
     }
     if (navIntent.phraseKey) {
@@ -333,19 +401,25 @@ const PhrasesPageInner: React.FC<PhrasesPageProps> = ({
       );
       if (hit) {
         setSelectedId(hit.id);
-        if (!isSplitLayout) setMobileDetailOpen(true);
+        if (!isSplitLayout) {
+          setSubpageDirection(navIntent.fromCrossTab ? 'none' : 'push');
+          setMobileDetailOpen(true);
+          scrollPanelToTop();
+        }
       }
     }
-  }, [navIntent, isSplitLayout, phrases]);
+  }, [navIntent, isSplitLayout, phrases, openCreateModal, scrollPanelToTop]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (!isTabActive) return;
     onSubpageModeChange?.(!isSplitLayout && mobileDetailOpen);
-  }, [isSplitLayout, mobileDetailOpen, onSubpageModeChange]);
+  }, [isTabActive, isSplitLayout, mobileDetailOpen, onSubpageModeChange]);
 
   useEffect(() => {
     if (!isTabActive) return;
     return registerBackHandler(60, () => {
       if (!isSplitLayout && mobileDetailRef.current) {
+        setSubpageDirection('pop');
         setMobileDetailOpen(false);
         return true;
       }
@@ -403,6 +477,33 @@ const PhrasesPageInner: React.FC<PhrasesPageProps> = ({
       })
       .sort((a, b) => b.updatedAt - a.updatedAt);
   }, [phrases, searchText, statusFilter, posFilter, topicFilter]);
+
+  const visibleFiltered = useMemo(
+    () => filtered.slice(0, visibleCount),
+    [filtered, visibleCount],
+  );
+  const hasMorePhrases = filtered.length > visibleCount;
+
+  useEffect(() => {
+    setVisibleCount(LIST_BATCH_SIZE);
+  }, [searchText, statusFilter, posFilter, topicFilter]);
+
+  useEffect(() => {
+    if (!isTabActive || !hasMorePhrases) return;
+    if (!isSplitLayout && mobileDetailOpen) return;
+    const sentinel = loadMoreRef.current;
+    if (!sentinel || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisibleCount((cur) => cur + LIST_BATCH_SIZE);
+        }
+      },
+      { rootMargin: '240px 0px' },
+    );
+    io.observe(sentinel);
+    return () => io.disconnect();
+  }, [isTabActive, hasMorePhrases, isSplitLayout, mobileDetailOpen, visibleCount]);
 
   const activePhrase = useMemo(
     () => phrases.find((p) => p.id === selectedId) ?? filtered[0] ?? null,
@@ -566,7 +667,10 @@ const PhrasesPageInner: React.FC<PhrasesPageProps> = ({
         <div className="flex items-center justify-between gap-2 flex-wrap">
           {!isSplitLayout ? (
             <RippleButton
-              onClick={() => setMobileDetailOpen(false)}
+              onClick={() => {
+                setSubpageDirection('pop');
+                setMobileDetailOpen(false);
+              }}
               className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 rounded-full bg-surfaceContainerHigh text-[13px] font-medium text-onSurface"
             >
               <span className="relative z-10 inline-flex items-center gap-1.5">
@@ -618,7 +722,10 @@ const PhrasesPageInner: React.FC<PhrasesPageProps> = ({
             <RippleButton
               onClick={() => {
                 void onDeletePhrase(p.id);
-                if (!isSplitLayout) setMobileDetailOpen(false);
+                if (!isSplitLayout) {
+                  setSubpageDirection('pop');
+                  setMobileDetailOpen(false);
+                }
                 showToast(`已删除词组：${p.expression}`);
               }}
               className="w-10 h-10 rounded-full fl-badge-rose inline-flex items-center justify-center"
@@ -876,25 +983,36 @@ const PhrasesPageInner: React.FC<PhrasesPageProps> = ({
           <div className="text-[12px]">点击右下角「添加词组」，或前往「词典」查词一键收藏。</div>
         </div>
       ) : (
-        <div className="m3-seg-list">
-          {filtered.map((p) => (
-            <PhraseListItem
-              key={p.id}
-              phrase={p}
-              selected={isSplitLayout && activePhrase?.id === p.id}
-              onSelect={() => {
-                setSelectedId(p.id);
-                if (!isSplitLayout) setMobileDetailOpen(true);
-              }}
-            />
-          ))}
+        <div className="space-y-2.5">
+          <div className="m3-seg-list">
+            {visibleFiltered.map((p) => (
+              <PhraseListItem
+                key={p.id}
+                phrase={p}
+                selected={isSplitLayout && activePhrase?.id === p.id}
+                onSelect={handleSelectPhraseItem}
+              />
+            ))}
+          </div>
+          {hasMorePhrases && (
+            <div ref={loadMoreRef} className="flex justify-center pt-1">
+              <RippleButton
+                onClick={() => setVisibleCount((cur) => cur + LIST_BATCH_SIZE)}
+                className="min-h-[40px] px-4 rounded-full bg-surfaceContainerHigh text-onSurfaceVariant text-[12px] font-semibold"
+              >
+                <span className="relative z-10">
+                  加载更多（剩余 {filtered.length - visibleFiltered.length} 条）
+                </span>
+              </RippleButton>
+            </div>
+          )}
         </div>
       )}
     </div>
   );
 
   return (
-    <div className="space-y-3">
+    <div ref={rootRef} className="space-y-3">
       {toast && (
         <div className="rounded-[16px] bg-secondaryContainer text-onSecondaryContainer px-4 py-2.5 text-[13px] font-medium">
           {toast}
@@ -917,7 +1035,7 @@ const PhrasesPageInner: React.FC<PhrasesPageProps> = ({
       ) : (
         <PrismSubpageView
           viewKey={mobileDetailOpen ? `detail_${activePhrase?.id}` : 'list'}
-          direction={mobileDetailOpen ? 'push' : 'pop'}
+          direction={subpageDirection}
         >
           {mobileDetailOpen && activePhrase ? renderDetailCard(activePhrase) : renderListPane()}
         </PrismSubpageView>

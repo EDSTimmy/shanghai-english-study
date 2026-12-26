@@ -18,6 +18,7 @@ import {
   mergePhrasesIntoBook,
   mergeSnapshots,
   MergeSummary,
+  normalizePhraseKey,
   normalizePhraseRecord,
   PhraseRecord,
   repository,
@@ -127,11 +128,13 @@ export function App() {
   const isLandscapeOrTablet =
     viewport.width >= 600 || (viewport.width > viewport.height && viewport.width >= 540);
   const isMobilePortrait = !isLandscapeOrTablet;
+  const isLandscapeOrTabletRef = useRef(isLandscapeOrTablet);
+  isLandscapeOrTabletRef.current = isLandscapeOrTablet;
 
   const tabRef = useRef<TabId>(tab);
   tabRef.current = tab;
 
-  // 切 Tab 重置顶栏滚动折叠与 FAB 展开状态
+  // 切 Tab 兜底同步顶栏滚动折叠与 FAB 展开状态
   useEffect(() => {
     setHeaderScrolled(false);
     setFabExtended(true);
@@ -141,9 +144,12 @@ export function App() {
   }, [tab]);
 
   const handleSelectTab = useCallback((nextTab: TabId) => {
-    setTab(nextTab);
     setHeaderScrolled(false);
     setFabExtended(true);
+    if (nextTab !== 'phrases') {
+      setSubpageNavHidden(false);
+    }
+    setTab(nextTab);
   }, []);
 
   const handleActiveScroll = useCallback((scrollTop: number, deltaY: number) => {
@@ -272,6 +278,30 @@ export function App() {
     await repository.saveDictCacheEntry(entry);
   }, []);
 
+  const handleDeleteDictCacheBatch = useCallback(async (wordKeys: string[]) => {
+    const unique = Array.from(new Set(wordKeys.filter(Boolean)));
+    if (unique.length === 0) return;
+    setSnapshot((prev) => {
+      let changed = false;
+      const nextCache = { ...prev.dictCache };
+      for (const k of unique) {
+        if (k in nextCache) {
+          delete nextCache[k];
+          changed = true;
+        }
+      }
+      return changed ? { ...prev, dictCache: nextCache } : prev;
+    });
+    await repository.deleteDictCacheEntries(unique);
+  }, []);
+
+  const handleDeleteDictCache = useCallback(
+    async (wordKey: string) => {
+      await handleDeleteDictCacheBatch([wordKey]);
+    },
+    [handleDeleteDictCacheBatch],
+  );
+
   // ---------------- 局域网同步、导入与体验数据 ----------------
 
   const handleLanSyncNow = useCallback(async (): Promise<string> => {
@@ -359,8 +389,27 @@ export function App() {
     [duePhraseCount],
   );
 
+  const handleGoDictionary = useCallback(() => {
+    handleSelectTab('dictionary');
+  }, [handleSelectTab]);
+
+  const handleGoPhrases = useCallback(() => {
+    setHeaderScrolled(false);
+    setFabExtended(true);
+    setSubpageNavHidden(false);
+    setPhraseNavIntent({
+      nonce: nextNonce(),
+      resetToList: true,
+      fromCrossTab: tabRef.current !== 'phrases',
+    });
+    setTab('phrases');
+  }, [nextNonce]);
+
   const handleQuickLookup = useCallback(
     (word: string) => {
+      setHeaderScrolled(false);
+      setFabExtended(true);
+      setSubpageNavHidden(false);
       setDictNavIntent({ nonce: nextNonce(), query: word });
       setTab('dictionary');
     },
@@ -369,20 +418,43 @@ export function App() {
 
   const handleOpenPhraseByKey = useCallback(
     (phraseKey: string) => {
-      setPhraseNavIntent({ nonce: nextNonce(), phraseKey });
+      const targetKey = normalizePhraseKey(phraseKey);
+      const hit = snapshotRef.current.phrases.find(
+        (p) => normalizePhraseKey(p.normalizedKey || p.expression) === targetKey,
+      );
+      const openingMobileDetail = !isLandscapeOrTabletRef.current && Boolean(hit);
+      setHeaderScrolled(false);
+      setFabExtended(true);
+      setSubpageNavHidden(openingMobileDetail);
+      setPhraseNavIntent({
+        nonce: nextNonce(),
+        phraseId: hit?.id,
+        phraseKey,
+        fromCrossTab: tabRef.current !== 'phrases',
+      });
       setTab('phrases');
     },
     [nextNonce],
   );
 
   const handleGoAddPhrase = useCallback(() => {
-    setPhraseNavIntent({ nonce: nextNonce(), openCreate: true });
+    setHeaderScrolled(false);
+    setFabExtended(true);
+    setSubpageNavHidden(false);
+    setPhraseNavIntent({
+      nonce: nextNonce(),
+      openCreate: true,
+      fromCrossTab: tabRef.current !== 'phrases',
+    });
     setTab('phrases');
   }, [nextNonce]);
 
   const handleStartReviewPhrases = useCallback(
     (phraseIds: string[]) => {
       if (phraseIds.length === 0) return;
+      setHeaderScrolled(false);
+      setFabExtended(true);
+      setSubpageNavHidden(false);
       setReviewNavIntent({ nonce: nextNonce(), scope: 'custom', customIds: phraseIds });
       setTab('review');
     },
@@ -401,9 +473,9 @@ export function App() {
             navIntent={reviewNavIntent}
             onUpdatePhrase={handleSavePhrase}
             onSaveReviewRecord={handleSaveReviewRecord}
-            onGoDictionary={() => setTab('dictionary')}
+            onGoDictionary={handleGoDictionary}
             onGoAddPhrase={handleGoAddPhrase}
-            onGoPhrases={() => setTab('phrases')}
+            onGoPhrases={handleGoPhrases}
             onQuickLookup={handleQuickLookup}
             onLoadDemoPhrases={handleLoadDemoPhrases}
           />
@@ -434,6 +506,8 @@ export function App() {
             phrases={snapshot.phrases}
             navIntent={dictNavIntent}
             onSaveDictCache={handleSaveDictCache}
+            onDeleteDictCache={handleDeleteDictCache}
+            onDeleteDictCacheBatch={handleDeleteDictCacheBatch}
             onSaveToPhraseBook={handleSaveToPhraseBook}
             onOpenPhraseByKey={handleOpenPhraseByKey}
           />
@@ -462,12 +536,16 @@ export function App() {
       isLandscapeOrTablet,
       handleSavePhrase,
       handleSaveReviewRecord,
+      handleGoDictionary,
       handleGoAddPhrase,
+      handleGoPhrases,
       handleQuickLookup,
       handleLoadDemoPhrases,
       handleDeletePhrase,
       handleStartReviewPhrases,
       handleSaveDictCache,
+      handleDeleteDictCache,
+      handleDeleteDictCacheBatch,
       handleSaveToPhraseBook,
       handleOpenPhraseByKey,
       handleUpdateSettings,
@@ -541,7 +619,7 @@ export function App() {
       )}
 
       {/* 右侧主列：<M3TopAppBar /> (<header>) 紧邻 <PrismTabViewport />，严禁插入兄弟节点或额外包装 div */}
-      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+      <div className="relative flex-1 flex flex-col min-w-0 h-full overflow-hidden">
         <M3TopAppBar
           title={TAB_TITLES[tab]}
           scrolled={headerScrolled}
@@ -560,8 +638,8 @@ export function App() {
               ? hideMobileNav
                 ? 'pt-2 pb-6'
                 : tab === 'phrases'
-                  ? 'pt-2 pb-28'
-                  : 'pt-2 pb-24'
+                  ? 'pt-2 pb-40'
+                  : 'pt-2 pb-28'
               : 'pt-2 pb-6'
           }
         />

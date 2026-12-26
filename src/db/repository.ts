@@ -1080,6 +1080,28 @@ class EngStudyRepository {
     );
   }
 
+  async deleteDictCacheEntry(wordKey: string): Promise<void> {
+    await this.deleteDictCacheEntries([wordKey]);
+  }
+
+  async deleteDictCacheEntries(wordKeys: string[]): Promise<void> {
+    const uniqueKeys = Array.from(new Set(wordKeys.filter(Boolean)));
+    if (uniqueKeys.length === 0) return;
+    const db = await this.getDb();
+    if (!db) {
+      const cur = this.readFallback();
+      const nextCache = { ...cur.dictCache };
+      for (const k of uniqueKeys) {
+        delete nextCache[k];
+      }
+      this.writeFallback({ dictCache: nextCache });
+      return;
+    }
+    for (const k of uniqueKeys) {
+      await db.execute('DELETE FROM dict_cache WHERE word_key = $1', [k]);
+    }
+  }
+
   async replaceFullData(snap: AppSnapshot): Promise<void> {
     const db = await this.getDb();
     if (!db) {

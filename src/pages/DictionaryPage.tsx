@@ -9,6 +9,7 @@ import {
   RefreshCw,
   Search,
   Sparkles,
+  Trash2,
   Volume2,
   X,
 } from 'lucide-react';
@@ -66,6 +67,8 @@ interface DictionaryPageProps {
   phrases: PhraseRecord[];
   navIntent?: DictionaryNavIntent | null;
   onSaveDictCache: (entry: UnifiedDictEntry) => Promise<void>;
+  onDeleteDictCache: (wordKey: string) => Promise<void>;
+  onDeleteDictCacheBatch?: (wordKeys: string[]) => Promise<void>;
   onSaveToPhraseBook: (
     items: DictionaryPhrasePayload[],
   ) => Promise<{ addedCount: number; mergedCount: number }>;
@@ -111,6 +114,8 @@ const DictionaryPageInner: React.FC<DictionaryPageProps> = ({
   phrases,
   navIntent,
   onSaveDictCache,
+  onDeleteDictCache,
+  onDeleteDictCacheBatch,
   onSaveToPhraseBook,
   onOpenPhraseByKey,
 }) => {
@@ -141,14 +146,15 @@ const DictionaryPageInner: React.FC<DictionaryPageProps> = ({
     [dictCache],
   );
 
-  const hotLookups = useMemo(
+  const allHotLookups = useMemo(
     () =>
       Object.values(dictCache)
         .filter((e) => e.lookupCount >= 2 && !phraseKeySet.has(normalizePhraseKey(e.word)))
-        .sort((a, b) => b.lookupCount - a.lookupCount)
-        .slice(0, 6),
+        .sort((a, b) => b.lookupCount - a.lookupCount),
     [dictCache, phraseKeySet],
   );
+
+  const hotLookups = useMemo(() => allHotLookups.slice(0, 6), [allHotLookups]);
 
   const activeSelectionSummary = useMemo(
     () => formatSelectionSummary(resolveDefaultAiSelection(aiSettings, true), aiSettings),
@@ -158,6 +164,41 @@ const DictionaryPageInner: React.FC<DictionaryPageProps> = ({
   const showToast = (msg: string) => {
     setToastMsg(msg);
     window.setTimeout(() => setToastMsg((cur) => (cur === msg ? '' : cur)), 2600);
+  };
+
+  const deleteDictCacheKeys = async (keys: string[]) => {
+    const unique = Array.from(new Set(keys.filter(Boolean)));
+    if (unique.length === 0) return;
+    if (onDeleteDictCacheBatch) {
+      await onDeleteDictCacheBatch(unique);
+    } else {
+      for (const k of unique) {
+        await onDeleteDictCache(k);
+      }
+    }
+  };
+
+  const handleDeleteHotLookup = async (item: UnifiedDictEntry) => {
+    await onDeleteDictCache(item.wordKey);
+    showToast(`已删除高频搜索：${item.word}`);
+  };
+
+  const handleClearHotLookups = async () => {
+    if (allHotLookups.length === 0) return;
+    await deleteDictCacheKeys(allHotLookups.map((item) => item.wordKey));
+    showToast('已清空高频搜索记录');
+  };
+
+  const handleDeleteRecentEntry = async (item: UnifiedDictEntry) => {
+    await onDeleteDictCache(item.wordKey);
+    showToast(`已删除查词记录：${item.word}`);
+  };
+
+  const handleClearRecentEntries = async () => {
+    const allKeys = Object.keys(dictCache);
+    if (allKeys.length === 0) return;
+    await deleteDictCacheKeys(allKeys);
+    showToast('已清空最近查词缓存');
   };
 
   const handleLookup = async (rawWord: string, forceOnline = false) => {
@@ -495,23 +536,52 @@ const DictionaryPageInner: React.FC<DictionaryPageProps> = ({
         </div>
       )}
 
-      {/* 多次查询待收藏 */}
+      {/* 多次查询待收藏（高频搜索） */}
       {hotLookups.length > 0 && (
-        <div className="bg-surfaceContainerLow rounded-[24px] p-4 flex items-center gap-2 flex-wrap">
-          <span className="text-[12px] font-semibold text-[rgb(var(--sem-amber-fg))] inline-flex items-center gap-1 shrink-0">
-            <Flame className="w-4 h-4" /> 多次查询待收藏
-          </span>
-          {hotLookups.map((item) => (
+        <div className="bg-surfaceContainerLow rounded-[24px] p-4 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[12px] font-semibold text-[rgb(var(--sem-amber-fg))] inline-flex items-center gap-1 shrink-0">
+              <Flame className="w-4 h-4" /> 多次查询待收藏
+            </span>
             <RippleButton
-              key={item.wordKey}
-              onClick={() => void handleLookup(item.word)}
-              className="min-h-[36px] px-3 rounded-full fl-badge-amber text-[12px] font-semibold"
+              onClick={() => void handleClearHotLookups()}
+              aria-label="清空高频搜索"
+              title="清空高频搜索"
+              className="min-h-[32px] px-2.5 rounded-full text-[11px] font-medium text-onSurfaceVariant hover:text-onSurface inline-flex items-center gap-1 shrink-0"
             >
-              <span className="relative z-10">
-                {item.word} ×{item.lookupCount}
+              <span className="relative z-10 inline-flex items-center gap-1">
+                <Trash2 className="w-3.5 h-3.5" /> 清空
               </span>
             </RippleButton>
-          ))}
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            {hotLookups.map((item) => (
+              <div
+                key={item.wordKey}
+                className="inline-flex items-center rounded-full fl-badge-amber overflow-hidden"
+              >
+                <RippleButton
+                  onClick={() => void handleLookup(item.word)}
+                  className="min-h-[36px] pl-3 pr-1.5 text-[12px] font-semibold"
+                >
+                  <span className="relative z-10">
+                    {item.word} ×{item.lookupCount}
+                  </span>
+                </RippleButton>
+                <RippleButton
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void handleDeleteHotLookup(item);
+                  }}
+                  aria-label={`删除高频搜索 ${item.word}`}
+                  title={`删除 ${item.word}`}
+                  className="min-h-[36px] w-8 pr-1 inline-flex items-center justify-center opacity-80 hover:opacity-100 shrink-0"
+                >
+                  <X className="relative z-10 w-3.5 h-3.5" />
+                </RippleButton>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
@@ -894,23 +964,55 @@ const DictionaryPageInner: React.FC<DictionaryPageProps> = ({
       {/* 最近查词历史 */}
       {recentEntries.length > 0 && (
         <div className="bg-surfaceContainerLow rounded-[24px] p-4 space-y-2.5">
-          <div className="text-[12px] font-semibold text-onSurfaceVariant flex items-center gap-1.5">
-            <Clock className="w-4 h-4" /> 最近查词缓存（离线可用）
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-[12px] font-semibold text-onSurfaceVariant flex items-center gap-1.5">
+              <Clock className="w-4 h-4" /> 最近查词缓存（离线可用）
+            </div>
+            <RippleButton
+              onClick={() => void handleClearRecentEntries()}
+              aria-label="清空查词缓存"
+              title="清空查词缓存"
+              className="min-h-[32px] px-2.5 rounded-full text-[11px] font-medium text-onSurfaceVariant hover:text-onSurface inline-flex items-center gap-1 shrink-0"
+            >
+              <span className="relative z-10 inline-flex items-center gap-1">
+                <Trash2 className="w-3.5 h-3.5" /> 清空
+              </span>
+            </RippleButton>
           </div>
           <div className="flex flex-wrap gap-2">
-            {recentEntries.map((item) => (
-              <RippleButton
-                key={item.wordKey}
-                onClick={() => void handleLookup(item.word)}
-                className={`min-h-[36px] px-3.5 rounded-full text-[12px] font-medium ${
-                  activeEntry?.wordKey === item.wordKey
-                    ? 'bg-secondaryContainer text-onSecondaryContainer font-semibold'
-                    : 'bg-surfaceContainerHigh text-onSurface'
-                }`}
-              >
-                <span className="relative z-10">{item.word}</span>
-              </RippleButton>
-            ))}
+            {recentEntries.map((item) => {
+              const isSelected = activeEntry?.wordKey === item.wordKey;
+              return (
+                <div
+                  key={item.wordKey}
+                  className={`inline-flex items-center rounded-full overflow-hidden ${
+                    isSelected
+                      ? 'bg-secondaryContainer text-onSecondaryContainer'
+                      : 'bg-surfaceContainerHigh text-onSurface'
+                  }`}
+                >
+                  <RippleButton
+                    onClick={() => void handleLookup(item.word)}
+                    className={`min-h-[36px] pl-3.5 pr-1.5 text-[12px] ${
+                      isSelected ? 'font-semibold' : 'font-medium'
+                    }`}
+                  >
+                    <span className="relative z-10">{item.word}</span>
+                  </RippleButton>
+                  <RippleButton
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleDeleteRecentEntry(item);
+                    }}
+                    aria-label={`删除查词历史 ${item.word}`}
+                    title={`删除 ${item.word}`}
+                    className="min-h-[36px] w-8 pr-1 inline-flex items-center justify-center opacity-70 hover:opacity-100 shrink-0"
+                  >
+                    <X className="relative z-10 w-3.5 h-3.5" />
+                  </RippleButton>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

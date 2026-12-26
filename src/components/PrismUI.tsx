@@ -233,6 +233,8 @@ export function PrismTabViewport<T extends string>({
     const prevIdx = ids.indexOf(prevTab);
     const nextIdx = ids.indexOf(activeTab);
     const dir = prevIdx === -1 || nextIdx === -1 || nextIdx >= prevIdx ? 1 : -1;
+    const wasHidden =
+      (nextEl.style as PanelStyle).contentVisibility === 'hidden' || isFirstPaintForNext;
 
     (nextEl.style as PanelStyle).contentVisibility = 'visible';
     nextEl.style.visibility = 'visible';
@@ -240,31 +242,47 @@ export function PrismTabViewport<T extends string>({
     nextEl.style.pointerEvents = 'auto';
 
     if (compactMotion) {
-      resetHiddenPanel(prevEl);
-      nextEl.style.willChange = 'transform, opacity';
-      const nextAnim =
-        animation === 'fade'
-          ? nextEl.animate(
-              [
-                { opacity: 0.01, transform: 'scale(0.994)' },
-                { opacity: 1, transform: 'scale(1)' },
-              ],
-              { duration: 110, easing: 'cubic-bezier(0.2, 0.0, 0, 1.0)', fill: 'forwards' },
-            )
-          : nextEl.animate(
-              [
-                { opacity: 0.01, transform: `translate3d(${dir * 20}px, 0, 0)` },
-                { opacity: 1, transform: 'translate3d(0, 0, 0)' },
-              ],
-              { duration: 120, easing: 'cubic-bezier(0.2, 0.0, 0, 1.0)', fill: 'forwards' },
-            );
-
-      animsRef.current = [nextAnim];
-      nextAnim.onfinish = () => {
+      const startCompactAnim = () => {
+        rafIdRef.current = null;
         if (seqRef.current !== seq) return;
-        cancelRunning();
-        resetActivePanel(nextEl);
+        resetHiddenPanel(prevEl);
+        nextEl.style.willChange = 'transform, opacity';
+        const nextAnim =
+          animation === 'fade'
+            ? nextEl.animate(
+                [
+                  { opacity: 0.01, transform: 'scale(0.994)' },
+                  { opacity: 1, transform: 'scale(1)' },
+                ],
+                { duration: 110, easing: 'cubic-bezier(0.2, 0.0, 0, 1.0)', fill: 'forwards' },
+              )
+            : nextEl.animate(
+                [
+                  { opacity: 0.01, transform: `translate3d(${dir * 20}px, 0, 0)` },
+                  { opacity: 1, transform: 'translate3d(0, 0, 0)' },
+                ],
+                { duration: 120, easing: 'cubic-bezier(0.2, 0.0, 0, 1.0)', fill: 'forwards' },
+              );
+
+        animsRef.current = [nextAnim];
+        nextAnim.onfinish = () => {
+          if (seqRef.current !== seq) return;
+          cancelRunning();
+          resetActivePanel(nextEl);
+        };
       };
+
+      if (wasHidden && typeof requestAnimationFrame === 'function') {
+        prevEl.style.zIndex = '1';
+        prevEl.style.pointerEvents = 'none';
+        nextEl.style.willChange = 'transform, opacity';
+        nextEl.style.opacity = '0.01';
+        nextEl.style.transform =
+          animation === 'fade' ? 'scale(0.994)' : `translate3d(${dir * 20}px, 0, 0)`;
+        rafIdRef.current = requestAnimationFrame(startCompactAnim);
+      } else {
+        startCompactAnim();
+      }
       return;
     }
 
@@ -326,8 +344,10 @@ export function PrismTabViewport<T extends string>({
       };
     };
 
-    if (isFirstPaintForNext) {
-      nextEl.style.transform = animation === 'fade' ? 'scale(0.988)' : `translate3d(${dir * 100}%, 0, 0)`;
+    if (wasHidden && typeof requestAnimationFrame === 'function') {
+      nextEl.style.willChange = animation === 'fade' ? 'transform, opacity' : 'transform';
+      nextEl.style.transform =
+        animation === 'fade' ? 'scale(0.988)' : `translate3d(${dir * 100}%, 0, 0)`;
       nextEl.style.opacity = animation === 'fade' ? '0' : '1';
       rafIdRef.current = requestAnimationFrame(startAnim);
     } else {
@@ -437,8 +457,8 @@ export function M3NavigationBar<T extends string>({
   return (
     <div
       aria-hidden={hidden}
-      className={`no-print shrink-0 w-full bg-surfaceContainer safe-pb transition-[max-height,opacity] duration-250 ease-m3 overflow-hidden ${
-        hidden ? 'max-h-0 opacity-0 pointer-events-none' : 'max-h-[120px] opacity-100'
+      className={`no-print absolute inset-x-0 bottom-0 z-20 w-full bg-surfaceContainer safe-pb transition-[transform,opacity] duration-250 ease-m3 will-change-transform ${
+        hidden ? 'translate-y-full opacity-0 pointer-events-none' : 'translate-y-0 opacity-100'
       }`}
     >
       <nav
@@ -1301,15 +1321,18 @@ function PrismSidebarItem<T extends string>({
  */
 export const PrismSubpageView: React.FC<{
   viewKey: string;
-  direction?: 'push' | 'pop';
+  direction?: 'push' | 'pop' | 'none';
   children: React.ReactNode;
   className?: string;
 }> = ({ viewKey, direction = 'push', children, className = '' }) => {
+  const animCls =
+    direction === 'none'
+      ? ''
+      : direction === 'push'
+        ? 'anim-subpage-push'
+        : 'anim-subpage-pop';
   return (
-    <div
-      key={viewKey}
-      className={`${direction === 'push' ? 'anim-subpage-push' : 'anim-subpage-pop'} ${className}`}
-    >
+    <div key={viewKey} className={`${animCls} ${className}`.trim()}>
       {children}
     </div>
   );

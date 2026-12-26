@@ -504,7 +504,7 @@ const SettingsPageInner: React.FC<SettingsPageProps> = ({
         <M3SegmentedListItem
           leadingIcon={Info}
           title="关于应用"
-          trailing={<span>v1.0.0</span>}
+          trailing={<span>v1.0.1</span>}
           showChevron
           onClick={() => setActiveSheet('about')}
         />
@@ -1087,7 +1087,7 @@ const SettingsPageInner: React.FC<SettingsPageProps> = ({
             <div>
               <div className="text-[18px] font-bold text-onSurface">沪英研习</div>
               <div className="text-[12px] text-onSurfaceVariant mt-0.5">
-                v1.0.0 · Android Material 3 Expressive
+                v1.0.1 · Android Material 3 Expressive
               </div>
             </div>
             <ExpressiveScallopBadge
