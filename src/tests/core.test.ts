@@ -3,6 +3,12 @@ import React, { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import App from '../App';
+import {
+  buildBackupFilename,
+  exportBackupJsonFile,
+  formatSavedLocationLabel,
+  serializeRawBackupJson,
+} from '../components/BackupExportHelper';
 import { buildPhraseSheetHtml } from '../components/PrintExportHelper';
 import { searchOfflineDictExact, suggestOfflineDict } from '../data/coreOfflineDict';
 import { buildEnglishDemoPhrasesSeed } from '../data/demoData';
@@ -1619,5 +1625,160 @@ describe('沪英研习核心业务与手机端渲染测试套件', () => {
     );
     expect(mergedOlder.merged.phrases[0].starred).toBe(true);
     expect(mergedOlder.merged.phrases[0].starredAt).toBe(5000);
+  });
+
+  it('10. 完整数据库原样导出（不脱敏）与移动端原生选路径保存逻辑', async () => {
+    const samplePhrases = buildEnglishDemoPhrasesSeed().slice(0, 2);
+    const fullSnapshot: AppSnapshot = {
+      settings: {
+        ...DEFAULT_APP_SETTINGS,
+        ai: {
+          ...DEFAULT_APP_SETTINGS.ai,
+          apiKey: 'AIza-secret-gemini-key',
+          deepseekApiKey: 'sk-secret-deepseek-key',
+          antigravityToken: 'agy-secret-lan-token',
+          antigravityHost: 'http://192.168.1.12:18765',
+        },
+      },
+      phrases: samplePhrases,
+      reviewRecords: [
+        {
+          id: 'rev-1',
+          scope: 'due',
+          directionMode: 'mixed',
+          total: 2,
+          firstTryCorrectCount: 2,
+          accuracy: 100,
+          durationMs: 4200,
+          createdAt: 1735260000000,
+        },
+      ],
+      dictCache: {
+        take: {
+          word: 'take',
+          wordKey: 'take',
+          ukPhonetic: '/teɪk/',
+          usPhonetic: '/teɪk/',
+          examTags: ['高考高频'],
+          zhDefinitions: ['v. 拿；取'],
+          enDefinitions: [],
+          wordForms: [],
+          phrases: [],
+          sentences: [],
+          synonyms: [],
+          antonyms: [],
+          sources: ['offline'],
+          lookupCount: 3,
+          updatedAt: 1735260000000,
+        },
+      },
+      deletedTombstones: { 'phrase:old-id': 1735250000000 },
+    };
+
+    // 1) 原样序列化不脱敏：保留所有密钥与数据库表内容
+    const rawJson = serializeRawBackupJson(fullSnapshot);
+    const reparsed = JSON.parse(rawJson) as AppSnapshot;
+    expect(reparsed.settings.ai.apiKey).toBe('AIza-secret-gemini-key');
+    expect(reparsed.settings.ai.deepseekApiKey).toBe('sk-secret-deepseek-key');
+    expect(reparsed.settings.ai.antigravityToken).toBe('agy-secret-lan-token');
+    expect(reparsed.phrases).toHaveLength(2);
+    expect(reparsed.reviewRecords).toHaveLength(1);
+    expect(reparsed.dictCache.take?.lookupCount).toBe(3);
+    expect(reparsed.deletedTombstones['phrase:old-id']).toBe(1735250000000);
+
+    // 2) Android content:// URI 可读展示路径格式化与默认文件名
+    const fixedDate = new Date(2026, 11, 27, 10, 30, 0);
+    expect(buildBackupFilename(fixedDate)).toBe('engstudy_backup_2026-12-27.json');
+    expect(
+      formatSavedLocationLabel(
+        'content://com.android.externalstorage.documents/document/primary%3ADownload%2Fengstudy_backup_2026-12-27.json',
+        'engstudy_backup_2026-12-27.json',
+      ),
+    ).toBe('Download/engstudy_backup_2026-12-27.json');
+
+    // 3) Tauri Android 场景：唤起系统保存对话框并将完整 UTF-8 JSON 写入选中的 content:// URI
+    let pickedOpts: { defaultPath?: string; extensions?: string[] } | null = null;
+    let writtenPath = '';
+    let writtenText = '';
+    const safUri =
+      'content://com.android.externalstorage.documents/document/primary%3ADocuments%2Fmy_backup.json';
+
+    const savedRes = await exportBackupJsonFile(fullSnapshot, {
+      isTauri: () => true,
+      now: fixedDate,
+      pickSavePath: async (opts) => {
+        pickedOpts = {
+          defaultPath: opts.defaultPath,
+          extensions: opts.filters?.[0]?.extensions,
+        };
+        return safUri;
+      },
+      writeBytes: async (path, bytes) => {
+        writtenPath = path;
+        writtenText = new TextDecoder().decode(bytes);
+      },
+    });
+    expect(savedRes.status).toBe('saved');
+    expect(savedRes.path).toBe(safUri);
+    expect(savedRes.displayPath).toBe('Documents/my_backup.json');
+    expect(pickedOpts).toEqual({
+      defaultPath: 'engstudy_backup_2026-12-27.json',
+      extensions: ['json'],
+    });
+    expect(writtenPath).toBe(safUri);
+    expect((JSON.parse(writtenText) as AppSnapshot).settings.ai.apiKey).toBe(
+      'AIza-secret-gemini-key',
+    );
+
+    // 4) 用户取消保存对话框时不报错且不写文件
+    let writeCalledOnCancel = false;
+    const cancelRes = await exportBackupJsonFile(fullSnapshot, {
+      isTauri: () => true,
+      now: fixedDate,
+      pickSavePath: async () => null,
+      writeBytes: async () => {
+        writeCalledOnCancel = true;
+      },
+    });
+    expect(cancelRes.status).toBe('cancelled');
+    expect(writeCalledOnCancel).toBe(false);
+
+    // 5) Android content:// URI 若遇到不支持 wt 截断模式的 provider，自动降级到 open(w) 写入
+    let fallbackBytesLen = 0;
+    const fallbackRes = await exportBackupJsonFile(fullSnapshot, {
+      isTauri: () => true,
+      now: fixedDate,
+      pickSavePath: async () => safUri,
+      writeBytes: async () => {
+        throw new Error('unsupported mode wt');
+      },
+      writeBytesFallbackOpen: async (_path, bytes) => {
+        fallbackBytesLen = bytes.byteLength;
+      },
+    });
+    expect(fallbackRes.status).toBe('saved');
+    expect(fallbackBytesLen).toBeGreaterThan(100);
+
+    // 6) 浏览器环境回退下载同样原样不脱敏
+    let browserFilename = '';
+    let browserContent = '';
+    const webRes = await exportBackupJsonFile(fullSnapshot, {
+      isTauri: () => false,
+      now: fixedDate,
+      browserDownload: (name, content) => {
+        browserFilename = name;
+        browserContent = content;
+      },
+    });
+    expect(webRes.status).toBe('saved');
+    expect(browserFilename).toBe('engstudy_backup_2026-12-27.json');
+    expect((JSON.parse(browserContent) as AppSnapshot).settings.ai.deepseekApiKey).toBe(
+      'sk-secret-deepseek-key',
+    );
+
+    // 7) repository.exportRawSnapshot 在非 Tauri 环境下原样返回传入快照
+    const rawExport = await repository.exportRawSnapshot(fullSnapshot);
+    expect(rawExport.settings.ai.antigravityToken).toBe('agy-secret-lan-token');
+    expect(rawExport.phrases).toHaveLength(2);
   });
 });

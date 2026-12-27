@@ -1006,6 +1006,61 @@ class EngStudyRepository {
     };
   }
 
+  /**
+   * 原样导出本地完整数据库快照（不做脱敏、不截断复习记录与词典缓存条数）
+   */
+  async exportRawSnapshot(fallback?: AppSnapshot): Promise<AppSnapshot> {
+    const db = await this.getDb();
+    if (!db) {
+      return fallback ? { ...fallback } : this.readFallback();
+    }
+
+    const settingsRows = await db.select<Array<{ payload: string }>>(
+      "SELECT payload FROM app_settings WHERE id = 'global'",
+    );
+    const settings = settingsRows[0]?.payload
+      ? normalizeSettings(JSON.parse(settingsRows[0].payload) as Partial<AppSettingsState>)
+      : fallback?.settings
+        ? normalizeSettings(fallback.settings)
+        : DEFAULT_APP_SETTINGS;
+
+    const phraseRows = await db.select<Array<{ payload: string }>>(
+      'SELECT payload FROM phrases ORDER BY updated_at DESC',
+    );
+    const phrases = phraseRows.map((r) =>
+      normalizePhraseRecord(JSON.parse(r.payload) as PhraseRecord & Record<string, unknown>),
+    );
+
+    const reviewRows = await db.select<Array<{ payload: string }>>(
+      'SELECT payload FROM quiz_records ORDER BY created_at DESC',
+    );
+    const reviewRecords = reviewRows
+      .map((r) => normalizeReviewRecord(JSON.parse(r.payload)))
+      .filter((r): r is ReviewSessionRecord => Boolean(r));
+
+    const dictRows = await db.select<Array<{ word_key: string; payload: string }>>(
+      'SELECT word_key, payload FROM dict_cache ORDER BY updated_at DESC',
+    );
+    const dictCache: Record<string, UnifiedDictEntry> = {};
+    for (const r of dictRows) dictCache[r.word_key] = JSON.parse(r.payload) as UnifiedDictEntry;
+
+    const tombRows = await db.select<
+      Array<{ entity_type: string; entity_id: string; deleted_at: number }>
+    >('SELECT entity_type, entity_id, deleted_at FROM deleted_tombstones');
+    const deletedTombstones: Record<string, number> = {};
+    for (const r of tombRows) {
+      deletedTombstones[`${r.entity_type}:${r.entity_id}`] = Number(r.deleted_at);
+    }
+
+    return {
+      settings,
+      phrases,
+      reviewRecords,
+      dictCache,
+      deletedTombstones,
+    };
+  }
+
   async saveSettings(settings: AppSettingsState): Promise<void> {
     const clean = normalizeSettings(settings);
     const db = await this.getDb();

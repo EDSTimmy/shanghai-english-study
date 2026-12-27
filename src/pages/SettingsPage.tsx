@@ -23,6 +23,7 @@ import {
   AppSettingsState,
   AppSnapshot,
   MergeSummary,
+  repository,
   ReviewPreference,
 } from '../db/repository';
 import { ReviewDirectionMode } from '../engine/reviewScheduler';
@@ -49,6 +50,7 @@ import {
   ThemeMode,
   ThemeStyleVariant,
 } from '../theme/materialYou';
+import { exportBackupJsonFile } from '../components/BackupExportHelper';
 import { FlSelect } from '../components/FlSelect';
 import { M3RippleLayer, useM3Ripple } from '../components/M3Ripple';
 import {
@@ -146,6 +148,7 @@ const SettingsPageInner: React.FC<SettingsPageProps> = ({
   const [bridgeMsg, setBridgeMsg] = useState('');
 
   const [syncBusy, setSyncBusy] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
   const [demoBusy, setDemoBusy] = useState(false);
   const [syncMsg, setSyncMsg] = useState('');
 
@@ -286,27 +289,25 @@ const SettingsPageInner: React.FC<SettingsPageProps> = ({
     }
   };
 
-  const handleExportJson = () => {
-    const safeSnapshot: AppSnapshot = {
-      ...snapshot,
-      settings: {
-        ...snapshot.settings,
-        ai: {
-          ...snapshot.settings.ai,
-          apiKey: '',
-          deepseekApiKey: '',
-          antigravityToken: '',
-        },
-      },
-    };
-    const blob = new Blob([JSON.stringify(safeSnapshot, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `engstudy_phrases_backup_${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setSyncMsg('已导出脱敏备份 JSON');
+  const handleExportJson = async () => {
+    if (exportBusy) return;
+    setExportBusy(true);
+    setSyncMsg('');
+    try {
+      const rawSnapshot = await repository.exportRawSnapshot(snapshot);
+      const res = await exportBackupJsonFile(rawSnapshot);
+      if (res.status === 'cancelled') {
+        setSyncMsg('已取消导出');
+      } else {
+        setSyncMsg(
+          `已导出完整数据库备份 JSON（共 ${rawSnapshot.phrases.length} 条词组）→ ${res.displayPath || res.filename}`,
+        );
+      }
+    } catch (e) {
+      setSyncMsg(`导出失败：${formatErrorMessage(e)}`);
+    } finally {
+      setExportBusy(false);
+    }
   };
 
   const handleImportFile = async (file: File, mode: 'merge' | 'replace') => {
@@ -512,7 +513,7 @@ const SettingsPageInner: React.FC<SettingsPageProps> = ({
         <M3SegmentedListItem
           leadingIcon={Info}
           title="关于应用"
-          trailing={<span>v1.0.3</span>}
+          trailing={<span>v1.0.4</span>}
           showChevron
           onClick={() => setActiveSheet('about')}
         />
@@ -1028,19 +1029,28 @@ const SettingsPageInner: React.FC<SettingsPageProps> = ({
 
           <div className="space-y-2.5">
             <RippleButton
-              onClick={handleExportJson}
-              className="w-full min-h-[48px] px-4 rounded-full bg-surfaceContainerHigh text-onSurface text-[13px] font-semibold inline-flex items-center justify-center gap-2"
+              disabled={exportBusy}
+              onClick={() => void handleExportJson()}
+              className="w-full min-h-[48px] px-4 rounded-full bg-surfaceContainerHigh text-onSurface text-[13px] font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50"
             >
               <span className="relative z-10 inline-flex items-center gap-2">
-                <Download className="w-4 h-4 text-primary" /> 导出脱敏 JSON 备份
+                {exportBusy ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-primary" />
+                ) : (
+                  <Download className="w-4 h-4 text-primary" />
+                )}
+                {exportBusy ? '正在选择保存位置…' : '导出完整 JSON 备份'}
               </span>
             </RippleButton>
+            <p className="text-[11px] text-onSurfaceVariant px-2 leading-relaxed">
+              将本地数据库原样完整导出（含全部词组、复习记录、查词缓存与设置，不做脱敏），支持自选保存目录与文件名。
+            </p>
 
             <label className="w-full min-h-[48px] px-4 rounded-full bg-surfaceContainerHigh text-onSurface text-[13px] font-semibold inline-flex items-center justify-center gap-2 cursor-pointer m3-state">
               <Upload className="w-4 h-4 text-primary" /> 兼容合并导入 JSON
               <input
                 type="file"
-                accept="application/json"
+                accept="application/json,.json"
                 className="hidden"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
@@ -1098,7 +1108,7 @@ const SettingsPageInner: React.FC<SettingsPageProps> = ({
             <div>
               <div className="text-[18px] font-bold text-onSurface">沪英研习</div>
               <div className="text-[12px] text-onSurfaceVariant mt-0.5">
-                v1.0.3 · Android Material 3 Expressive
+                v1.0.4 · Android Material 3 Expressive
               </div>
             </div>
             <ExpressiveScallopBadge
