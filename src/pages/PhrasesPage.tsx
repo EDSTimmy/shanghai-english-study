@@ -35,6 +35,7 @@ import {
   formatPhraseSourceLabel,
   getPhraseStatusMeta,
   isPhraseDueForReview,
+  isPhraseUnreviewed,
   PhraseMeaningsRows,
 } from '../components/PhraseVisuals';
 
@@ -60,7 +61,7 @@ interface PhrasesPageProps {
   onQuickLookup: (word: string) => void;
 }
 
-type StatusFilter = 'all' | 'due' | 'learning' | 'mastered';
+type StatusFilter = 'all' | 'unreviewed' | 'due' | 'learning' | 'mastered';
 
 interface MeaningDraftRow {
   rowId: string;
@@ -440,19 +441,22 @@ const PhrasesPageInner: React.FC<PhrasesPageProps> = ({
 
   const statusCounts = useMemo(() => {
     const now = Date.now();
+    let unreviewed = 0;
     let due = 0;
     let learning = 0;
     let mastered = 0;
     for (const p of phrases) {
       if (p.mastered) {
         mastered += 1;
+      } else if (isPhraseUnreviewed(p)) {
+        unreviewed += 1;
       } else if (isPhraseDueForReview(p, now)) {
         due += 1;
       } else {
         learning += 1;
       }
     }
-    return { all: phrases.length, due, learning, mastered };
+    return { all: phrases.length, unreviewed, due, learning, mastered };
   }, [phrases]);
 
   const filtered = useMemo(() => {
@@ -461,8 +465,12 @@ const PhrasesPageInner: React.FC<PhrasesPageProps> = ({
     return phrases
       .filter((p) => {
         if (statusFilter === 'mastered' && !p.mastered) return false;
-        if (statusFilter === 'due' && (p.mastered || !isPhraseDueForReview(p, now))) return false;
-        if (statusFilter === 'learning' && (p.mastered || isPhraseDueForReview(p, now))) {
+        if (statusFilter === 'unreviewed' && !isPhraseUnreviewed(p)) return false;
+        if (statusFilter === 'due' && !isPhraseDueForReview(p, now)) return false;
+        if (
+          statusFilter === 'learning' &&
+          (p.mastered || isPhraseUnreviewed(p) || isPhraseDueForReview(p, now))
+        ) {
           return false;
         }
         if (posFilter !== 'all' && !p.meanings.some((m) => m.pos === posFilter)) return false;
@@ -911,7 +919,8 @@ const PhrasesPageInner: React.FC<PhrasesPageProps> = ({
         {(
           [
             { id: 'all', label: `全部 ${statusCounts.all}`, activeCls: 'bg-secondaryContainer text-onSecondaryContainer' },
-            { id: 'due', label: `待复习 ${statusCounts.due}`, activeCls: 'fl-badge-amber' },
+            { id: 'unreviewed', label: `还未复习 ${statusCounts.unreviewed}`, activeCls: 'fl-badge-violet' },
+            { id: 'due', label: `今日到期 ${statusCounts.due}`, activeCls: 'fl-badge-amber' },
             { id: 'learning', label: `复习中 ${statusCounts.learning}`, activeCls: 'fl-badge-sky' },
             { id: 'mastered', label: `已牢记 ${statusCounts.mastered}`, activeCls: 'fl-badge-sage' },
           ] as const

@@ -16,6 +16,7 @@ import {
   normalizePhraseRecord,
   parseZhDefinitionsToMeanings,
   PhraseRecord,
+  repository,
 } from '../db/repository';
 import {
   initFsrsCard,
@@ -195,12 +196,22 @@ describe('沪英研习核心业务与手机端渲染测试套件', () => {
     expect(parentEl!.classList.contains('flex-col')).toBe(true);
 
     // 3) 断言当前活跃面板 (review) visibility === 'visible' 且展示真实复习内容而非空白
+    expect(DEFAULT_APP_SETTINGS.review.defaultDirection).toBe('mixed');
     const panels = Array.from(viewportEl!.children) as HTMLDivElement[];
     expect(panels.length).toBe(4);
     const reviewPanel = panels[0];
     expect(reviewPanel.getAttribute('aria-hidden')).toBe('false');
     expect(reviewPanel.style.visibility).toBe('visible');
-    expect(reviewPanel.textContent).toContain('今日待复习');
+
+    const reviewButtons = Array.from(reviewPanel.querySelectorAll('button'));
+    for (const scopeLabel of ['还未复习', '今日到期', '易错强化', '全部巩固']) {
+      expect(reviewButtons.some((b) => b.textContent?.trim() === scopeLabel)).toBe(true);
+    }
+    const unreviewedScopeBtn = reviewButtons.find((b) => b.textContent?.trim() === '还未复习');
+    expect(unreviewedScopeBtn?.getAttribute('aria-pressed')).toBe('true');
+    const mixedDirBtn = reviewButtons.find((b) => b.textContent?.trim() === '双向混合');
+    expect(mixedDirBtn?.getAttribute('aria-pressed')).toBe('true');
+
     expect(reviewPanel.textContent).toContain('遮中文');
     expect(reviewPanel.textContent).toContain('没记住');
     expect(reviewPanel.textContent).toContain('记住了');
@@ -346,7 +357,7 @@ describe('沪英研习核心业务与手机端渲染测试套件', () => {
     expect(patternMigrated.fsrs).toEqual(legacyFsrs);
   });
 
-  it('3. FSRS 目标留存率间隔、reviewScheduler 调度队列与回炉机制', () => {
+  it('3. FSRS 目标留存率间隔、reviewScheduler 调度队列与回炉机制', async () => {
     const now = 1_750_000_000_000;
     const baseCard = {
       difficulty: 5,
@@ -479,21 +490,131 @@ describe('沪英研习核心业务与手机端渲染测试套件', () => {
       fsrs: initFsrsCard(5, now),
     });
 
-    const queue = buildReviewQueue(
-      [safeCard, masteredCard, criticalCard, dueCard, newCard1, newCard2],
-      { scope: 'due', direction: 'mixed', limit: 10, now },
+    // (c) 验证 buildReviewQueue：due 仅返回已学过的到期/临界卡，unreviewed 仅返回未学过的新卡
+    const allSixCards = [safeCard, masteredCard, criticalCard, dueCard, newCard1, newCard2];
+    const dueQueue = buildReviewQueue(allSixCards, {
+      scope: 'due',
+      direction: 'mixed',
+      limit: 10,
+      now,
+    });
+    expect(dueQueue.map((q) => q.phraseId)).toEqual(['q_due', 'q_critical']);
+    // mixed 方向：与上次复习方向交替
+    expect(dueQueue[0].direction).toBe('zh_to_en');
+    expect(dueQueue[1].direction).toBe('en_to_zh');
+
+    const unreviewedQueue = buildReviewQueue(allSixCards, {
+      scope: 'unreviewed',
+      direction: 'mixed',
+      limit: 10,
+      now,
+    });
+    expect(unreviewedQueue.map((q) => q.phraseId)).toEqual(['q_new1', 'q_new2']);
+    // 新卡按 createdAt 升序，mixed 方向按奇偶索引交替
+    expect(unreviewedQueue[0].direction).toBe('en_to_zh');
+    expect(unreviewedQueue[1].direction).toBe('zh_to_en');
+
+    // 验证新词回答一次（know / forget）后 totalReviews >= 1，再次构建 unreviewed 队列时自动移出
+    const unreviewedSessionKnow = createReviewSession(allSixCards, {
+      scope: 'unreviewed',
+      direction: 'mixed',
+      limit: 10,
+      now,
+    });
+    const afterKnowNew1 = advanceReviewSession(unreviewedSessionKnow, newCard1, 'know', {
+      targetRetention: 0.88,
+      now: now + 500,
+    });
+    expect(afterKnowNew1.updatedPhrase.reviewStats.totalReviews).toBe(1);
+    const afterKnowCards = allSixCards.map((c) =>
+      c.id === newCard1.id ? afterKnowNew1.updatedPhrase : c,
     );
-    expect(queue.map((q) => q.phraseId)).toEqual([
-      'q_due',
-      'q_critical',
-      'q_new1',
-      'q_new2',
-    ]);
-    // mixed 方向：与上次交替，新卡按奇偶索引交替
-    expect(queue[0].direction).toBe('zh_to_en');
-    expect(queue[1].direction).toBe('en_to_zh');
-    expect(queue[2].direction).toBe('en_to_zh');
-    expect(queue[3].direction).toBe('zh_to_en');
+    expect(
+      buildReviewQueue(afterKnowCards, { scope: 'unreviewed', direction: 'mixed', limit: 10, now })
+        .map((q) => q.phraseId),
+    ).toEqual(['q_new2']);
+
+    const unreviewedSessionForget = createReviewSession(afterKnowCards, {
+      scope: 'unreviewed',
+      direction: 'mixed',
+      limit: 10,
+      now,
+    });
+    const afterForgetNew2 = advanceReviewSession(unreviewedSessionForget, newCard2, 'forget', {
+      targetRetention: 0.88,
+      now: now + 1000,
+    });
+    expect(afterForgetNew2.updatedPhrase.reviewStats.totalReviews).toBe(1);
+    const afterBothCards = afterKnowCards.map((c) =>
+      c.id === newCard2.id ? afterForgetNew2.updatedPhrase : c,
+    );
+    expect(
+      buildReviewQueue(afterBothCards, { scope: 'unreviewed', direction: 'mixed', limit: 10, now }),
+    ).toEqual([]);
+
+    // (c2) 验证旧版设置平滑迁移至 mixed + defaultsMigratedV2，且保留已迁移用户的自定义方向
+    const legacySnapshotRaw = {
+      settings: {
+        ...DEFAULT_APP_SETTINGS,
+        review: {
+          defaultDirection: 'en_to_zh',
+          sessionLimit: 20,
+          targetRetention: 0.88,
+        },
+      },
+      phrases: [],
+      reviewRecords: [],
+      dictCache: {},
+      deletedTombstones: {},
+    };
+    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(legacySnapshotRaw));
+    const migratedLoaded = await repository.loadAll();
+    expect(migratedLoaded.settings.review.defaultDirection).toBe('mixed');
+    expect(migratedLoaded.settings.review.defaultsMigratedV2).toBe(true);
+
+    const migratedViaMerge = mergeSnapshots(
+      {
+        settings: DEFAULT_APP_SETTINGS,
+        phrases: [],
+        reviewRecords: [],
+        dictCache: {},
+        deletedTombstones: {},
+      },
+      {
+        settings: {
+          ...DEFAULT_APP_SETTINGS,
+          review: {
+            defaultDirection: 'en_to_zh',
+            sessionLimit: 15,
+            targetRetention: 0.9,
+          },
+        },
+      },
+      { importSettings: true },
+    );
+    expect(migratedViaMerge.merged.settings.review.defaultDirection).toBe('mixed');
+    expect(migratedViaMerge.merged.settings.review.defaultsMigratedV2).toBe(true);
+    expect(migratedViaMerge.merged.settings.review.sessionLimit).toBe(15);
+
+    const userCustomSnapshotRaw = {
+      settings: {
+        ...DEFAULT_APP_SETTINGS,
+        review: {
+          defaultDirection: 'zh_to_en',
+          sessionLimit: 20,
+          targetRetention: 0.88,
+          defaultsMigratedV2: true,
+        },
+      },
+      phrases: [],
+      reviewRecords: [],
+      dictCache: {},
+      deletedTombstones: {},
+    };
+    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(userCustomSnapshotRaw));
+    const preservedLoaded = await repository.loadAll();
+    expect(preservedLoaded.settings.review.defaultDirection).toBe('zh_to_en');
+    expect(preservedLoaded.settings.review.defaultsMigratedV2).toBe(true);
 
     // (d) 验证 advanceReviewSession：点 ✕ (forget) 回炉间隔插入与最多 3 次回炉上限，以及点 ✓ (know)
     const cards4 = [dueCard, criticalCard, safeCard, newCard1];

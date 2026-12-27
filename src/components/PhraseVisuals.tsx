@@ -20,12 +20,30 @@ export function formatPosBadgeText(pos: PhrasePos): string {
 }
 
 /**
+ * 判断词组是否属于「还未复习」（尚未进行过任何一次复习且未标记掌握）
+ */
+export function isPhraseUnreviewed(p: PhraseRecord): boolean {
+  if (!p.expression.trim()) return false;
+  if (p.mastered) return false;
+  return (p.reviewStats?.totalReviews ?? 0) === 0;
+}
+
+export function countUnreviewedPhrases(phrases: PhraseRecord[]): number {
+  let count = 0;
+  for (const p of phrases) {
+    if (isPhraseUnreviewed(p)) count += 1;
+  }
+  return count;
+}
+
+/**
  * 与 reviewScheduler.buildReviewQueue(scope: 'due') 保持完全一致的到期判定逻辑
+ * 仅对已至少复习过 1 次且未掌握的词组进行 FSRS 到期 / 临界遗忘窗判定
  */
 export function isPhraseDueForReview(p: PhraseRecord, now = Date.now()): boolean {
   if (!p.expression.trim()) return false;
   if (p.mastered) return false;
-  if ((p.reviewStats?.totalReviews ?? 0) === 0) return true;
+  if ((p.reviewStats?.totalReviews ?? 0) === 0) return false;
   if (p.fsrs.nextReviewAt <= now) return true;
   const prio = computePhraseReviewPriority(p.fsrs, p.reviewStats?.wrongCount ?? 0, now);
   return prio.inCriticalWindow;
@@ -43,7 +61,7 @@ export function getPhraseStatusMeta(
   p: PhraseRecord,
   now = Date.now(),
 ): {
-  status: 'mastered' | 'due' | 'learning';
+  status: 'mastered' | 'unreviewed' | 'due' | 'learning';
   label: string;
   badgeClass: string;
 } {
@@ -54,10 +72,17 @@ export function getPhraseStatusMeta(
       badgeClass: 'fl-badge-sage',
     };
   }
+  if (isPhraseUnreviewed(p)) {
+    return {
+      status: 'unreviewed',
+      label: '还未复习',
+      badgeClass: 'fl-badge-violet',
+    };
+  }
   if (isPhraseDueForReview(p, now)) {
     return {
       status: 'due',
-      label: (p.reviewStats?.totalReviews ?? 0) === 0 ? '新词待学' : '待复习',
+      label: '今日到期',
       badgeClass: 'fl-badge-amber',
     };
   }

@@ -80,11 +80,12 @@ export interface ReviewPreference {
   defaultDirection: 'en_to_zh' | 'zh_to_en' | 'mixed';
   sessionLimit: number;
   targetRetention: number;
+  defaultsMigratedV2?: boolean;
 }
 
 export interface ReviewSessionRecord {
   id: string;
-  scope: 'due' | 'weak' | 'all' | 'custom';
+  scope: 'unreviewed' | 'due' | 'weak' | 'all' | 'custom';
   directionMode: 'en_to_zh' | 'zh_to_en' | 'mixed';
   total: number;
   firstTryCorrectCount: number;
@@ -137,9 +138,10 @@ export const DEFAULT_APP_SETTINGS: AppSettingsState = {
     tabAnimation: 'slide',
   },
   review: {
-    defaultDirection: 'en_to_zh',
+    defaultDirection: 'mixed',
     sessionLimit: 20,
     targetRetention: 0.88,
+    defaultsMigratedV2: true,
   },
 };
 
@@ -635,7 +637,11 @@ function normalizeReviewRecord(raw: unknown): ReviewSessionRecord | null {
   const id = typeof r.id === 'string' && r.id.trim() ? r.id.trim() : '';
   if (!id) return null;
   const scope =
-    r.scope === 'due' || r.scope === 'weak' || r.scope === 'all' || r.scope === 'custom'
+    r.scope === 'unreviewed' ||
+    r.scope === 'due' ||
+    r.scope === 'weak' ||
+    r.scope === 'all' ||
+    r.scope === 'custom'
       ? r.scope
       : 'all';
   const directionMode =
@@ -707,10 +713,12 @@ function normalizeSettings(raw?: Partial<AppSettingsState> | null): AppSettingsS
     theme: normalizeThemePreference(rawTheme as Partial<ThemePreference> & { seedId?: string; mode?: string; style?: string }),
     review: {
       defaultDirection:
-        rawReview.defaultDirection === 'en_to_zh' ||
-        rawReview.defaultDirection === 'zh_to_en' ||
-        rawReview.defaultDirection === 'mixed'
-          ? rawReview.defaultDirection
+        raw?.review && rawReview.defaultsMigratedV2
+          ? rawReview.defaultDirection === 'en_to_zh' ||
+            rawReview.defaultDirection === 'zh_to_en' ||
+            rawReview.defaultDirection === 'mixed'
+            ? rawReview.defaultDirection
+            : DEFAULT_APP_SETTINGS.review.defaultDirection
           : DEFAULT_APP_SETTINGS.review.defaultDirection,
       sessionLimit:
         typeof rawReview.sessionLimit === 'number' && rawReview.sessionLimit > 0
@@ -722,6 +730,7 @@ function normalizeSettings(raw?: Partial<AppSettingsState> | null): AppSettingsS
         rawReview.targetRetention <= 0.98
           ? rawReview.targetRetention
           : DEFAULT_APP_SETTINGS.review.targetRetention,
+      defaultsMigratedV2: true,
     },
   };
 }

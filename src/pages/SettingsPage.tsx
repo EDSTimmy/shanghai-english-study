@@ -59,7 +59,7 @@ import {
   M3SegmentedListItem,
   PrismCapsuleBar,
 } from '../components/PrismUI';
-import { countDuePhrases } from '../components/PhraseVisuals';
+import { countDuePhrases, countUnreviewedPhrases } from '../components/PhraseVisuals';
 
 interface SettingsPageProps {
   settings: AppSettingsState;
@@ -152,16 +152,17 @@ const SettingsPageInner: React.FC<SettingsPageProps> = ({
   const phraseStats = useMemo(() => {
     const now = Date.now();
     const total = snapshot.phrases.length;
+    const unreviewed = countUnreviewedPhrases(snapshot.phrases);
     const due = countDuePhrases(snapshot.phrases, now);
     const mastered = snapshot.phrases.filter((p) => p.mastered).length;
-    const learning = Math.max(0, total - mastered - due);
-    return { total, due, mastered, learning };
+    const learning = Math.max(0, total - mastered - due - unreviewed);
+    return { total, unreviewed, due, mastered, learning };
   }, [snapshot.phrases]);
 
   const patchReview = (patch: Partial<ReviewPreference>) => {
     void onUpdateSettings({
       ...settings,
-      review: { ...settings.review, ...patch },
+      review: { ...settings.review, ...patch, defaultsMigratedV2: true },
     });
   };
 
@@ -367,8 +368,15 @@ const SettingsPageInner: React.FC<SettingsPageProps> = ({
               id: 'due',
               value: phraseStats.due,
               colorClass: 'bg-[rgb(var(--sem-amber-fg))]',
-              label: '待复习',
+              label: '今日到期',
               displayValue: `${phraseStats.due} 条`,
+            },
+            {
+              id: 'unreviewed',
+              value: phraseStats.unreviewed,
+              colorClass: 'bg-[rgb(var(--sem-violet-fg))]',
+              label: '还未复习',
+              displayValue: `${phraseStats.unreviewed} 条`,
             },
           ]}
         />
@@ -1006,8 +1014,11 @@ const SettingsPageInner: React.FC<SettingsPageProps> = ({
               <span className="px-3 py-1 rounded-full bg-surfaceContainerHigh font-semibold tabular-nums text-onSurface">
                 总数 {phraseStats.total}
               </span>
+              <span className="px-3 py-1 rounded-full fl-badge-violet font-semibold tabular-nums">
+                还未复习 {phraseStats.unreviewed}
+              </span>
               <span className="px-3 py-1 rounded-full fl-badge-amber font-semibold tabular-nums">
-                待复习 {phraseStats.due}
+                今日到期 {phraseStats.due}
               </span>
               <span className="px-3 py-1 rounded-full fl-badge-sage font-semibold tabular-nums">
                 已牢记 {phraseStats.mastered}

@@ -48,6 +48,7 @@ import {
 } from '../components/PrismUI';
 import {
   countDuePhrases,
+  countUnreviewedPhrases,
   ForgettingCurveSvg,
   formatPhraseSourceLabel,
   PhraseMeaningsRows,
@@ -155,7 +156,7 @@ const ReviewPageInner: React.FC<ReviewPageProps> = ({
   onQuickLookup,
   onLoadDemoPhrases,
 }) => {
-  const [scope, setScope] = useState<ReviewScope>('due');
+  const [scope, setScope] = useState<ReviewScope>('unreviewed');
   const [customIds, setCustomIds] = useState<string[] | undefined>(undefined);
   const [directionMode, setDirectionMode] = useState<ReviewDirectionMode>(
     reviewPreference.defaultDirection,
@@ -180,15 +181,16 @@ const ReviewPageInner: React.FC<ReviewPageProps> = ({
 
   const stats = useMemo(() => {
     const now = Date.now();
+    const unreviewedCount = countUnreviewedPhrases(phrases);
     const dueCount = countDuePhrases(phrases, now);
     const masteredCount = phrases.filter((p) => p.mastered).length;
     const totalCount = phrases.length;
-    const learningCount = Math.max(0, totalCount - masteredCount - dueCount);
+    const learningCount = Math.max(0, totalCount - masteredCount - dueCount - unreviewedCount);
     const avgStability =
       totalCount > 0
         ? phrases.reduce((sum, p) => sum + Math.max(0.5, p.fsrs.stability), 0) / totalCount
         : 2.0;
-    return { dueCount, masteredCount, learningCount, totalCount, avgStability };
+    return { unreviewedCount, dueCount, masteredCount, learningCount, totalCount, avgStability };
   }, [phrases]);
 
   const startSession = useCallback(
@@ -239,7 +241,18 @@ const ReviewPageInner: React.FC<ReviewPageProps> = ({
     }
 
     if (prevCount === 0 && phrases.length > 0 && !settled) {
-      startSession('due', directionMode, undefined, phrases);
+      startSession('unreviewed', directionMode, undefined, phrases);
+      return;
+    }
+
+    if (
+      scope === 'unreviewed' &&
+      !settled &&
+      session &&
+      session.queue.length === 0 &&
+      stats.unreviewedCount > 0
+    ) {
+      startSession('unreviewed', directionMode, undefined, phrases);
       return;
     }
 
@@ -252,7 +265,17 @@ const ReviewPageInner: React.FC<ReviewPageProps> = ({
     ) {
       startSession('due', directionMode, undefined, phrases);
     }
-  }, [phrases, session, settled, scope, directionMode, customIds, stats.dueCount, startSession]);
+  }, [
+    phrases,
+    session,
+    settled,
+    scope,
+    directionMode,
+    customIds,
+    stats.unreviewedCount,
+    stats.dueCount,
+    startSession,
+  ]);
 
   // 响应设置页偏好更改（默认遮挡方向与单轮题量）
   useEffect(() => {
@@ -498,8 +521,15 @@ const ReviewPageInner: React.FC<ReviewPageProps> = ({
                 id: 'due',
                 value: stats.dueCount,
                 colorClass: 'bg-[rgb(var(--sem-amber-fg))]',
-                label: '待复习',
+                label: '今日到期',
                 displayValue: `${stats.dueCount} 条`,
+              },
+              {
+                id: 'unreviewed',
+                value: stats.unreviewedCount,
+                colorClass: 'bg-[rgb(var(--sem-violet-fg))]',
+                label: '还未复习',
+                displayValue: `${stats.unreviewedCount} 条`,
               },
             ]}
           />
@@ -535,11 +565,22 @@ const ReviewPageInner: React.FC<ReviewPageProps> = ({
           <div className="relative z-10 min-w-0">
             <div className="flex items-baseline gap-1.5">
               <span className="text-[28px] font-bold tabular-nums text-onSurface leading-none">
-                {stats.dueCount}
+                {scope === 'unreviewed' ? stats.unreviewedCount : stats.dueCount}
               </span>
-              <span className="text-[12px] font-medium text-onSurfaceVariant">今日待复习</span>
+              <span className="text-[12px] font-medium text-onSurfaceVariant">
+                {scope === 'unreviewed' ? '还未复习' : '今日到期'}
+              </span>
             </div>
             <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
+              {scope === 'unreviewed' ? (
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold tabular-nums fl-badge-amber">
+                  今日到期 {stats.dueCount}
+                </span>
+              ) : (
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold tabular-nums fl-badge-violet">
+                  还未复习 {stats.unreviewedCount}
+                </span>
+              )}
               <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold tabular-nums fl-badge-sage">
                 已牢记 {stats.masteredCount}
               </span>
@@ -554,6 +595,7 @@ const ReviewPageInner: React.FC<ReviewPageProps> = ({
         <div className="flex items-center gap-1.5 flex-wrap">
           {(
             [
+              { id: 'unreviewed', label: '还未复习' },
               { id: 'due', label: '今日到期' },
               { id: 'weak', label: '易错强化' },
               { id: 'all', label: '全部巩固' },
@@ -563,6 +605,7 @@ const ReviewPageInner: React.FC<ReviewPageProps> = ({
             return (
               <RippleButton
                 key={sc.id}
+                aria-pressed={active}
                 onClick={() => startSession(sc.id, directionMode)}
                 className={`min-h-[36px] px-3 rounded-full text-[12px] font-medium transition-colors ${
                   active
@@ -780,7 +823,16 @@ const ReviewPageInner: React.FC<ReviewPageProps> = ({
 
           <div className="flex items-center gap-2.5 flex-wrap pt-1">
             <RippleButton
-              onClick={() => startSession(scope === 'custom' ? 'due' : scope, directionMode)}
+              onClick={() =>
+                startSession(
+                  scope === 'custom'
+                    ? stats.unreviewedCount > 0
+                      ? 'unreviewed'
+                      : 'due'
+                    : scope,
+                  directionMode,
+                )
+              }
               className="min-h-[48px] px-5 rounded-full bg-primary text-onPrimary text-[13px] font-semibold inline-flex items-center gap-1.5"
             >
               <span className="relative z-10 inline-flex items-center gap-1.5">
@@ -812,7 +864,7 @@ const ReviewPageInner: React.FC<ReviewPageProps> = ({
     );
   }
 
-  // ---------------- 今日到期已全部清空状态 ----------------
+  // ---------------- 当前队列已清空状态 ----------------
   if (!currentItem || !currentPhrase) {
     return (
       <div className="max-w-3xl mx-auto space-y-3.5">
@@ -830,12 +882,18 @@ const ReviewPageInner: React.FC<ReviewPageProps> = ({
             </ExpressiveScallopBadge>
             <div className="min-w-0">
               <h2 className="text-[18px] font-bold text-onSurface">
-                {scope === 'due' ? '今日科学复习已全部清空' : '当前队列暂无待复习词组'}
+                {scope === 'unreviewed'
+                  ? '还未复习的词组已全部学完'
+                  : scope === 'due'
+                    ? '今日到期复习已全部清空'
+                    : '当前队列暂无待复习词组'}
               </h2>
               <p className="text-[13px] text-onSurfaceVariant mt-0.5 leading-snug">
-                {scope === 'due'
-                  ? `共 ${stats.totalCount} 条词组保持良好稳态，已牢记 ${stats.masteredCount} 条。`
-                  : '可切换至「全部巩固」或「今日到期」，或去词典收藏更多表达。'}
+                {scope === 'unreviewed'
+                  ? `共 ${stats.totalCount} 条词组均已至少学习过一遍并进入 FSRS 记忆循环，已牢记 ${stats.masteredCount} 条。`
+                  : scope === 'due'
+                    ? `已学词组均保持良好记忆稳态，已牢记 ${stats.masteredCount} 条${stats.unreviewedCount > 0 ? `，另有 ${stats.unreviewedCount} 条还未复习新词` : ''}。`
+                    : '可切换至「还未复习」、「今日到期」或「全部巩固」，或去词典收藏更多表达。'}
               </p>
             </div>
           </div>
@@ -847,22 +905,100 @@ const ReviewPageInner: React.FC<ReviewPageProps> = ({
           />
 
           <div className="flex items-center gap-2.5 flex-wrap pt-1">
-            <RippleButton
-              onClick={() => startSession('all', directionMode)}
-              className="min-h-[48px] px-5 rounded-full bg-primary text-onPrimary text-[13px] font-semibold inline-flex items-center gap-1.5"
-            >
-              <span className="relative z-10 inline-flex items-center gap-1.5">
-                <Sparkles className="w-4 h-4" /> 提前巩固全部词组
-              </span>
-            </RippleButton>
-            <RippleButton
-              onClick={() => startSession('weak', directionMode)}
-              className="min-h-[48px] px-5 rounded-full bg-secondaryContainer text-onSecondaryContainer text-[13px] font-semibold inline-flex items-center gap-1.5"
-            >
-              <span className="relative z-10 inline-flex items-center gap-1.5">
-                <Flame className="w-4 h-4" /> 易错专练
-              </span>
-            </RippleButton>
+            {scope === 'unreviewed' ? (
+              <>
+                {stats.dueCount > 0 && (
+                  <RippleButton
+                    onClick={() => startSession('due', directionMode)}
+                    className="min-h-[48px] px-5 rounded-full bg-primary text-onPrimary text-[13px] font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <span className="relative z-10 inline-flex items-center gap-1.5">
+                      <GraduationCap className="w-4 h-4" /> 去今日到期复习（{stats.dueCount}）
+                    </span>
+                  </RippleButton>
+                )}
+                <RippleButton
+                  onClick={() => startSession('all', directionMode)}
+                  className={`min-h-[48px] px-5 rounded-full text-[13px] font-semibold inline-flex items-center gap-1.5 ${
+                    stats.dueCount > 0
+                      ? 'bg-secondaryContainer text-onSecondaryContainer'
+                      : 'bg-primary text-onPrimary'
+                  }`}
+                >
+                  <span className="relative z-10 inline-flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4" /> 全部巩固
+                  </span>
+                </RippleButton>
+                <RippleButton
+                  onClick={() => startSession('weak', directionMode)}
+                  className={`min-h-[48px] px-5 rounded-full text-[13px] font-semibold inline-flex items-center gap-1.5 ${
+                    stats.dueCount > 0
+                      ? 'bg-surfaceContainerHigh text-onSurface'
+                      : 'bg-secondaryContainer text-onSecondaryContainer'
+                  }`}
+                >
+                  <span className="relative z-10 inline-flex items-center gap-1.5">
+                    <Flame className="w-4 h-4" /> 易错强化
+                  </span>
+                </RippleButton>
+              </>
+            ) : scope === 'due' ? (
+              <>
+                {stats.unreviewedCount > 0 && (
+                  <RippleButton
+                    onClick={() => startSession('unreviewed', directionMode)}
+                    className="min-h-[48px] px-5 rounded-full bg-primary text-onPrimary text-[13px] font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <span className="relative z-10 inline-flex items-center gap-1.5">
+                      <GraduationCap className="w-4 h-4" /> 学习还未复习新词（{stats.unreviewedCount}）
+                    </span>
+                  </RippleButton>
+                )}
+                <RippleButton
+                  onClick={() => startSession('all', directionMode)}
+                  className={`min-h-[48px] px-5 rounded-full text-[13px] font-semibold inline-flex items-center gap-1.5 ${
+                    stats.unreviewedCount > 0
+                      ? 'bg-secondaryContainer text-onSecondaryContainer'
+                      : 'bg-primary text-onPrimary'
+                  }`}
+                >
+                  <span className="relative z-10 inline-flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4" /> 提前巩固全部词组
+                  </span>
+                </RippleButton>
+                <RippleButton
+                  onClick={() => startSession('weak', directionMode)}
+                  className={`min-h-[48px] px-5 rounded-full text-[13px] font-semibold inline-flex items-center gap-1.5 ${
+                    stats.unreviewedCount > 0
+                      ? 'bg-surfaceContainerHigh text-onSurface'
+                      : 'bg-secondaryContainer text-onSecondaryContainer'
+                  }`}
+                >
+                  <span className="relative z-10 inline-flex items-center gap-1.5">
+                    <Flame className="w-4 h-4" /> 易错专练
+                  </span>
+                </RippleButton>
+              </>
+            ) : (
+              <>
+                <RippleButton
+                  onClick={() => startSession('all', directionMode)}
+                  className="min-h-[48px] px-5 rounded-full bg-primary text-onPrimary text-[13px] font-semibold inline-flex items-center gap-1.5"
+                >
+                  <span className="relative z-10 inline-flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4" /> 提前巩固全部词组
+                  </span>
+                </RippleButton>
+                <RippleButton
+                  onClick={() => startSession('weak', directionMode)}
+                  className="min-h-[48px] px-5 rounded-full bg-secondaryContainer text-onSecondaryContainer text-[13px] font-semibold inline-flex items-center gap-1.5"
+                >
+                  <span className="relative z-10 inline-flex items-center gap-1.5">
+                    <Flame className="w-4 h-4" /> 易错专练
+                  </span>
+                </RippleButton>
+              </>
+            )}
           </div>
         </div>
         {renderStatsSheet()}

@@ -7,7 +7,7 @@ import {
 
 export type ReviewDirectionMode = 'en_to_zh' | 'zh_to_en' | 'mixed';
 export type ReviewCardDirection = 'en_to_zh' | 'zh_to_en';
-export type ReviewScope = 'due' | 'weak' | 'all' | 'custom';
+export type ReviewScope = 'unreviewed' | 'due' | 'weak' | 'all' | 'custom';
 
 export interface ReviewQueueItem {
   phraseId: string;
@@ -102,10 +102,16 @@ export function buildReviewQueue(
 
   let selected: PhraseRecord[] = [];
 
-  if (opts.scope === 'due') {
+  if (opts.scope === 'unreviewed') {
+    selected = nonEmpty
+      .filter((p) => !p.mastered && (p.reviewStats?.totalReviews ?? 0) === 0)
+      .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+      .slice(0, limit);
+  } else if (opts.scope === 'due') {
     const dueOrCritical = nonEmpty
       .filter((p) => {
         if (p.mastered) return false;
+        if ((p.reviewStats?.totalReviews ?? 0) === 0) return false;
         const m = metricsMap.get(p.id)!;
         return p.fsrs.nextReviewAt <= now || m.inCriticalWindow;
       })
@@ -120,14 +126,6 @@ export function buildReviewQueue(
       });
 
     selected = dueOrCritical.slice(0, limit);
-
-    if (selected.length < limit) {
-      const pickedIds = new Set(selected.map((p) => p.id));
-      const newCards = nonEmpty
-        .filter((p) => !pickedIds.has(p.id) && (p.reviewStats?.totalReviews ?? 0) === 0)
-        .sort((a, b) => a.createdAt - b.createdAt);
-      selected = [...selected, ...newCards.slice(0, limit - selected.length)];
-    }
   } else if (opts.scope === 'weak') {
     selected = [...nonEmpty]
       .sort((a, b) => {
