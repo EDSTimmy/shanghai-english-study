@@ -8,6 +8,7 @@ import {
   RotateCcw,
   Settings,
   SlidersHorizontal,
+  Star,
 } from 'lucide-react';
 import appIconUrl from './assets/app-icon.png';
 import { buildEnglishDemoPhrasesSeed } from './data/demoData';
@@ -36,6 +37,7 @@ import {
 } from './components/PrismUI';
 import { countDuePhrases } from './components/PhraseVisuals';
 import { ReviewPage, ReviewNavIntent } from './pages/ReviewPage';
+import { FavoritesPage } from './pages/FavoritesPage';
 import { PhrasesPage, PhraseNavIntent } from './pages/PhrasesPage';
 import {
   DictionaryNavIntent,
@@ -52,10 +54,11 @@ import {
 } from './services/llmService';
 import { registerBackHandler } from './utils/backNavigation';
 
-export type TabId = 'review' | 'phrases' | 'dictionary' | 'settings';
+export type TabId = 'review' | 'favorites' | 'phrases' | 'dictionary' | 'settings';
 
 const TAB_TITLES: Record<TabId, string> = {
   review: '复习',
+  favorites: '收藏',
   phrases: '词组',
   dictionary: '词典',
   settings: '设置',
@@ -253,6 +256,27 @@ export function App() {
     await repository.deletePhrase(id, now);
   }, []);
 
+  const handleToggleStarPhrase = useCallback(async (phraseId: string) => {
+    const target = snapshotRef.current.phrases.find((x) => x.id === phraseId);
+    if (!target) return;
+    const now = Date.now();
+    const nextStarred = !target.starred;
+    const updated = normalizePhraseRecord({
+      ...target,
+      starred: nextStarred,
+      starredAt: nextStarred ? now : undefined,
+      updatedAt: now,
+    });
+    setSnapshot((prev) => ({
+      ...prev,
+      phrases: [
+        updated,
+        ...prev.phrases.filter((x) => x.id !== updated.id),
+      ].sort((a, b) => b.updatedAt - a.updatedAt),
+    }));
+    await repository.savePhrase(updated);
+  }, []);
+
   const handleSaveToPhraseBook = useCallback(async (items: DictionaryPhrasePayload[]) => {
     const res = mergePhrasesIntoBook(snapshotRef.current.phrases, items);
     setSnapshot((prev) => ({ ...prev, phrases: res.nextPhrases }));
@@ -372,7 +396,7 @@ export function App() {
     await repository.replaceFullData(merged);
   }, []);
 
-  // ---------------- 统一 4 栏导航与跨板块跳转 ----------------
+  // ---------------- 统一 5 栏导航与跨板块跳转 ----------------
 
   const duePhraseCount = useMemo(
     () => countDuePhrases(snapshot.phrases),
@@ -382,12 +406,17 @@ export function App() {
   const navItems: PrismNavItem<TabId>[] = useMemo(
     () => [
       { id: 'review', label: '复习', icon: GraduationCap, badgeCount: duePhraseCount || undefined },
+      { id: 'favorites', label: '收藏', icon: Star },
       { id: 'phrases', label: '词组', icon: BookMarked },
       { id: 'dictionary', label: '词典', icon: BookA },
       { id: 'settings', label: '设置', icon: Settings },
     ],
     [duePhraseCount],
   );
+
+  const handleGoReview = useCallback(() => {
+    handleSelectTab('review');
+  }, [handleSelectTab]);
 
   const handleGoDictionary = useCallback(() => {
     handleSelectTab('dictionary');
@@ -473,11 +502,29 @@ export function App() {
             navIntent={reviewNavIntent}
             onUpdatePhrase={handleSavePhrase}
             onSaveReviewRecord={handleSaveReviewRecord}
+            onToggleStarPhrase={handleToggleStarPhrase}
             onGoDictionary={handleGoDictionary}
             onGoAddPhrase={handleGoAddPhrase}
             onGoPhrases={handleGoPhrases}
             onQuickLookup={handleQuickLookup}
             onLoadDemoPhrases={handleLoadDemoPhrases}
+          />
+        ),
+      },
+      {
+        id: 'favorites' as TabId,
+        content: (
+          <FavoritesPage
+            phrases={snapshot.phrases}
+            reviewPreference={snapshot.settings.review}
+            isTabActive={tab === 'favorites'}
+            onUpdatePhrase={handleSavePhrase}
+            onSaveReviewRecord={handleSaveReviewRecord}
+            onToggleStarPhrase={handleToggleStarPhrase}
+            onQuickLookup={handleQuickLookup}
+            onOpenPhraseByKey={handleOpenPhraseByKey}
+            onGoReview={handleGoReview}
+            onGoPhrases={handleGoPhrases}
           />
         ),
       },
@@ -492,6 +539,7 @@ export function App() {
             onSubpageModeChange={setSubpageNavHidden}
             onSavePhrase={handleSavePhrase}
             onDeletePhrase={handleDeletePhrase}
+            onToggleStarPhrase={handleToggleStarPhrase}
             onStartReviewPhrases={handleStartReviewPhrases}
             onQuickLookup={handleQuickLookup}
           />
@@ -536,6 +584,8 @@ export function App() {
       isLandscapeOrTablet,
       handleSavePhrase,
       handleSaveReviewRecord,
+      handleToggleStarPhrase,
+      handleGoReview,
       handleGoDictionary,
       handleGoAddPhrase,
       handleGoPhrases,
@@ -631,7 +681,7 @@ export function App() {
           activeTab={tab}
           animation={snapshot.settings.theme.tabAnimation ?? 'slide'}
           compactMotion={isLandscapeOrTablet}
-          prewarmIds={['phrases', 'dictionary']}
+          prewarmIds={['favorites', 'phrases', 'dictionary']}
           onActiveScroll={handleActiveScroll}
           scrollPaddingClass={
             isMobilePortrait

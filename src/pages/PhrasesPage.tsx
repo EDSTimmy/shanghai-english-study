@@ -10,6 +10,7 @@ import {
   Printer,
   Search,
   SlidersHorizontal,
+  Star,
   Trash2,
   Volume2,
   X,
@@ -38,6 +39,7 @@ import {
   isPhraseUnreviewed,
   PhraseMeaningsRows,
 } from '../components/PhraseVisuals';
+import { StarToggleButton } from '../components/ReviewCardDeck';
 
 export interface PhraseNavIntent {
   nonce: number;
@@ -57,6 +59,7 @@ interface PhrasesPageProps {
   onSubpageModeChange?: (inSubpage: boolean) => void;
   onSavePhrase: (p: PhraseRecord) => Promise<void>;
   onDeletePhrase: (id: string) => Promise<void>;
+  onToggleStarPhrase?: (phraseId: string) => Promise<void>;
   onStartReviewPhrases: (phraseIds: string[]) => void;
   onQuickLookup: (word: string) => void;
 }
@@ -168,7 +171,7 @@ const PhraseListItem = React.memo<{
       <M3RippleLayer ripples={itemRipple.ripples} />
       <div className="relative z-10 flex items-center justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <div className="flex items-baseline gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 flex-wrap">
             <span
               className={`text-[15px] font-semibold truncate ${
                 selected ? 'text-onSecondaryContainer' : 'text-onSurface'
@@ -176,6 +179,13 @@ const PhraseListItem = React.memo<{
             >
               {p.expression}
             </span>
+            {p.starred && (
+              <Star
+                className="w-3.5 h-3.5 text-[rgb(var(--sem-amber-fg))] shrink-0"
+                fill="currentColor"
+                aria-label="已收藏"
+              />
+            )}
             {p.phonetic && (
               <span
                 className={`text-[11px] font-mono truncate ${
@@ -253,6 +263,7 @@ const PhrasesPageInner: React.FC<PhrasesPageProps> = ({
   onSubpageModeChange,
   onSavePhrase,
   onDeletePhrase,
+  onToggleStarPhrase,
   onStartReviewPhrases,
   onQuickLookup,
 }) => {
@@ -635,6 +646,8 @@ const PhrasesPageInner: React.FC<PhrasesPageProps> = ({
       fsrs: existing ? existing.fsrs : initFsrsCard(5.2, now),
       reviewStats: existing?.reviewStats,
       mastered: existing?.mastered ?? false,
+      starred: existing?.starred ?? false,
+      starredAt: existing?.starredAt,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     });
@@ -719,6 +732,14 @@ const PhrasesPageInner: React.FC<PhrasesPageProps> = ({
                 <GraduationCap className="w-4 h-4" /> 复习此卡
               </span>
             </RippleButton>
+            {onToggleStarPhrase && (
+              <StarToggleButton
+                starred={Boolean(p.starred)}
+                ariaLabel={p.starred ? '取消收藏' : '收藏词组'}
+                title={p.starred ? '取消收藏' : '加入收藏'}
+                onToggle={() => void onToggleStarPhrase(p.id)}
+              />
+            )}
             <RippleButton
               onClick={() => openEditModal(p)}
               className="w-10 h-10 rounded-full bg-surfaceContainerHigh text-onSurfaceVariant inline-flex items-center justify-center"

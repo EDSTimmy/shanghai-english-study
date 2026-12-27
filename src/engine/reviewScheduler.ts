@@ -7,7 +7,7 @@ import {
 
 export type ReviewDirectionMode = 'en_to_zh' | 'zh_to_en' | 'mixed';
 export type ReviewCardDirection = 'en_to_zh' | 'zh_to_en';
-export type ReviewScope = 'unreviewed' | 'due' | 'weak' | 'all' | 'custom';
+export type ReviewScope = 'unreviewed' | 'due' | 'weak' | 'all' | 'custom' | 'favorites';
 
 export interface ReviewQueueItem {
   phraseId: string;
@@ -149,6 +149,15 @@ export function buildReviewQueue(
         }
         return a.fsrs.nextReviewAt - b.fsrs.nextReviewAt;
       })
+      .slice(0, limit);
+  } else if (opts.scope === 'favorites') {
+    selected = nonEmpty
+      .filter((p) => Boolean(p.starred))
+      .sort(
+        (a, b) =>
+          (b.starredAt ?? b.updatedAt) - (a.starredAt ?? a.updatedAt) ||
+          a.id.localeCompare(b.id),
+      )
       .slice(0, limit);
   } else {
     // custom

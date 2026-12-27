@@ -72,6 +72,8 @@ export interface PhraseRecord {
   fsrs: FsrsCardState;
   reviewStats: PhraseReviewStats;
   mastered: boolean;
+  starred?: boolean;
+  starredAt?: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -85,7 +87,7 @@ export interface ReviewPreference {
 
 export interface ReviewSessionRecord {
   id: string;
-  scope: 'unreviewed' | 'due' | 'weak' | 'all' | 'custom';
+  scope: 'unreviewed' | 'due' | 'weak' | 'all' | 'custom' | 'favorites';
   directionMode: 'en_to_zh' | 'zh_to_en' | 'mixed';
   total: number;
   firstTryCorrectCount: number;
@@ -495,6 +497,12 @@ export function normalizePhraseRecord(
   const meaningZh = formatMeaningsSummary(meanings);
   const fsrs = isValidFsrsState(raw.fsrs) ? { ...raw.fsrs } : initFsrsCard(5.2, createdAt);
   const reviewStats = normalizeReviewStats(raw.reviewStats);
+  const starred = Boolean(raw.starred);
+  const starredAt = starred
+    ? typeof raw.starredAt === 'number' && Number.isFinite(raw.starredAt)
+      ? raw.starredAt
+      : updatedAt
+    : undefined;
 
   return {
     id:
@@ -518,6 +526,8 @@ export function normalizePhraseRecord(
     fsrs,
     reviewStats,
     mastered: Boolean(raw.mastered),
+    starred,
+    starredAt,
     createdAt,
     updatedAt,
   };
@@ -641,7 +651,8 @@ function normalizeReviewRecord(raw: unknown): ReviewSessionRecord | null {
     r.scope === 'due' ||
     r.scope === 'weak' ||
     r.scope === 'all' ||
-    r.scope === 'custom'
+    r.scope === 'custom' ||
+    r.scope === 'favorites'
       ? r.scope
       : 'all';
   const directionMode =

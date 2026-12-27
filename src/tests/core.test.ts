@@ -156,12 +156,12 @@ describe('沪英研习核心业务与手机端渲染测试套件', () => {
     expect(navEl).not.toBeNull();
 
     const navButtons = Array.from(navEl!.querySelectorAll('button'));
-    expect(navButtons.length).toBe(4);
+    expect(navButtons.length).toBe(5);
     const navLabels = navButtons.map((btn) => {
       const spans = btn.querySelectorAll(':scope > span');
       return spans[spans.length - 1]?.textContent?.trim() ?? '';
     });
-    expect(navLabels).toEqual(['复习', '词组', '词典', '设置']);
+    expect(navLabels).toEqual(['复习', '收藏', '词组', '词典', '设置']);
 
     // 校验 64x32 (w-16 h-8) 激活指示胶囊
     const activeCapsuleContainer = navButtons[0].querySelector('span.w-16.h-8');
@@ -198,7 +198,7 @@ describe('沪英研习核心业务与手机端渲染测试套件', () => {
     // 3) 断言当前活跃面板 (review) visibility === 'visible' 且展示真实复习内容而非空白
     expect(DEFAULT_APP_SETTINGS.review.defaultDirection).toBe('mixed');
     const panels = Array.from(viewportEl!.children) as HTMLDivElement[];
-    expect(panels.length).toBe(4);
+    expect(panels.length).toBe(5);
     const reviewPanel = panels[0];
     expect(reviewPanel.getAttribute('aria-hidden')).toBe('false');
     expect(reviewPanel.style.visibility).toBe('visible');
@@ -221,7 +221,7 @@ describe('沪英研习核心业务与手机端渲染测试套件', () => {
       expect(hiddenPanel.style.visibility).toBe('hidden');
     }
 
-    // 4) 验证点击底部导航切换到「词组」「词典」「设置」后对应面板均可正常显隐且内容非空
+    // 4) 验证点击底部导航切换到「收藏」「词组」「词典」「设置」后对应面板均可正常显隐且内容非空
     await act(async () => {
       navButtons[1].click();
     });
@@ -229,6 +229,15 @@ describe('沪英研习核心业务与手机端渲染测试套件', () => {
     expect(panels[1].style.visibility).toBe('visible');
     expect(panels[0].style.visibility).toBe('hidden');
     expect(panels[1].textContent?.trim().length).toBeGreaterThan(0);
+    expect(panels[1].textContent).toContain('还没有收藏的词组');
+
+    await act(async () => {
+      navButtons[2].click();
+    });
+    expect(panels[2].getAttribute('aria-hidden')).toBe('false');
+    expect(panels[2].style.visibility).toBe('visible');
+    expect(panels[1].style.visibility).toBe('hidden');
+    expect(panels[2].textContent?.trim().length).toBeGreaterThan(0);
 
     // 切到「词组」页时应渲染「添加词组」M3ExtendedFab
     const addPhraseFab = activeContainer.querySelector<HTMLButtonElement>(
@@ -238,23 +247,23 @@ describe('沪英研习核心业务与手机端渲染测试套件', () => {
     expect(addPhraseFab!.textContent).toContain('添加词组');
 
     await act(async () => {
-      navButtons[2].click();
-    });
-    expect(panels[2].getAttribute('aria-hidden')).toBe('false');
-    expect(panels[2].style.visibility).toBe('visible');
-    expect(panels[2].textContent?.trim().length).toBeGreaterThan(0);
-
-    await act(async () => {
       navButtons[3].click();
     });
     expect(panels[3].getAttribute('aria-hidden')).toBe('false');
     expect(panels[3].style.visibility).toBe('visible');
     expect(panels[3].textContent?.trim().length).toBeGreaterThan(0);
 
-    expect(panels[3].querySelectorAll('.m3-seg-list').length).toBeGreaterThanOrEqual(5);
-    expect(panels[3].querySelectorAll('.m3-seg-item').length).toBeGreaterThan(0);
+    await act(async () => {
+      navButtons[4].click();
+    });
+    expect(panels[4].getAttribute('aria-hidden')).toBe('false');
+    expect(panels[4].style.visibility).toBe('visible');
+    expect(panels[4].textContent?.trim().length).toBeGreaterThan(0);
 
-    const settingsText = panels[3].textContent ?? '';
+    expect(panels[4].querySelectorAll('.m3-seg-list').length).toBeGreaterThanOrEqual(5);
+    expect(panels[4].querySelectorAll('.m3-seg-item').length).toBeGreaterThan(0);
+
+    const settingsText = panels[4].textContent ?? '';
     for (const sectionTitle of [
       '科学复习',
       '外观与主题',
@@ -1037,12 +1046,12 @@ describe('沪英研习核心业务与手机端渲染测试套件', () => {
     const navEl = activeContainer.querySelector('nav[aria-label="主导航"]')!;
     const navButtons = Array.from(navEl.querySelectorAll('button'));
     await act(async () => {
-      navButtons[3].click();
+      navButtons[4].click();
     });
 
     const settingsPanel = activeContainer.querySelectorAll<HTMLDivElement>(
       'header + div > div',
-    )[3];
+    )[4];
     expect(settingsPanel.textContent).toContain('Gemini 4 Hydrogen (High)');
     expect(settingsPanel.textContent).toContain('Gemini 4 Hydrogen · High');
     expect(settingsPanel.textContent).not.toContain('共享桥接 · Gemini 4 Hydrogen');
@@ -1289,14 +1298,14 @@ describe('沪英研习核心业务与手机端渲染测试套件', () => {
 
     // 切到词典页
     await act(async () => {
-      navButtons[2].click();
+      navButtons[3].click();
     });
 
     const panels = Array.from(
       activeContainer.querySelectorAll<HTMLDivElement>('header + div > div'),
     );
-    const phrasesPanel = panels[1];
-    const dictPanel = panels[2];
+    const phrasesPanel = panels[2];
+    const dictPanel = panels[3];
 
     // 1) 验证高频搜索（「多次查询待收藏」）渲染删除按钮，点击单项删除仅删该词并持久化
     expect(dictPanel.textContent).toContain('多次查询待收藏');
@@ -1386,5 +1395,229 @@ describe('沪英研习核心业务与手机端渲染测试套件', () => {
 
     expect(phrasesPanel.textContent).not.toContain('返回列表');
     expect(navWrapper.getAttribute('aria-hidden')).toBe('false');
+  });
+
+  it('9. 复习界面五角星收藏、收藏板块展示与收藏专项小测验闭环', async () => {
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      writable: true,
+      value: 390,
+    });
+    Object.defineProperty(window, 'innerHeight', {
+      configurable: true,
+      writable: true,
+      value: 844,
+    });
+
+    const now = Date.now();
+    const seedPhrases = buildEnglishDemoPhrasesSeed(now);
+    const seedSnapshot: AppSnapshot = {
+      settings: DEFAULT_APP_SETTINGS,
+      phrases: seedPhrases,
+      reviewRecords: [],
+      dictCache: {},
+      deletedTombstones: {},
+    };
+    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(seedSnapshot));
+
+    activeContainer = document.createElement('div');
+    document.body.appendChild(activeContainer);
+    activeRoot = createRoot(activeContainer);
+
+    await act(async () => {
+      activeRoot!.render(React.createElement(App));
+    });
+
+    for (let i = 0; i < 20; i += 1) {
+      if (!activeContainer.textContent?.includes('正在加载「沪英研习」词组库')) break;
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 15));
+      });
+    }
+
+    const navEl = activeContainer.querySelector('nav[aria-label="主导航"]')!;
+    const navButtons = Array.from(navEl.querySelectorAll('button'));
+    const panels = Array.from(
+      activeContainer.querySelectorAll<HTMLDivElement>('header + div > div'),
+    );
+    const reviewPanel = panels[0];
+    const favoritesPanel = panels[1];
+
+    // 1) 在复习界面轻触五角星收藏当前词组，并验证持久化与 aria 状态
+    const starBtn1 = reviewPanel.querySelector<HTMLButtonElement>('button[aria-label="收藏词组"]');
+    expect(starBtn1).not.toBeNull();
+    expect(starBtn1!.getAttribute('aria-pressed')).toBe('false');
+    await act(async () => {
+      starBtn1!.click();
+    });
+
+    const unstarBtn1 = reviewPanel.querySelector<HTMLButtonElement>('button[aria-label="取消收藏"]');
+    expect(unstarBtn1).not.toBeNull();
+    expect(unstarBtn1!.getAttribute('aria-pressed')).toBe('true');
+
+    const persistedAfterStar1 = JSON.parse(
+      localStorage.getItem(LOCAL_STORAGE_KEY)!,
+    ) as AppSnapshot;
+    const firstStarredList = persistedAfterStar1.phrases.filter((p) => p.starred);
+    expect(firstStarredList.length).toBe(1);
+    expect(firstStarredList[0].starredAt).toBeTypeOf('number');
+
+    // 2) 点击「记住了」切至下一张并再次收藏（共收藏 2 条）
+    const knowBtn = Array.from(reviewPanel.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('记住了'),
+    );
+    expect(knowBtn).toBeDefined();
+    await act(async () => {
+      knowBtn!.click();
+    });
+
+    const starBtn2 = reviewPanel.querySelector<HTMLButtonElement>('button[aria-label="收藏词组"]');
+    expect(starBtn2).not.toBeNull();
+    await act(async () => {
+      starBtn2!.click();
+    });
+
+    const persistedAfterStar2 = JSON.parse(
+      localStorage.getItem(LOCAL_STORAGE_KEY)!,
+    ) as AppSnapshot;
+    const starredList = persistedAfterStar2.phrases.filter((p) => p.starred);
+    expect(starredList.length).toBe(2);
+    const [starredA, starredB] = starredList;
+
+    // 3) 校验 buildReviewQueue(scope: 'favorites') 仅返回收藏词组
+    const favQueue = buildReviewQueue(persistedAfterStar2.phrases, {
+      scope: 'favorites',
+      direction: 'mixed',
+      limit: 20,
+      now,
+    });
+    expect(favQueue.map((q) => q.phraseId).sort()).toEqual(
+      [starredA.id, starredB.id].sort(),
+    );
+
+    // 4) 切换到「收藏」板块，验证 2 条收藏均已展示且计数为 2
+    await act(async () => {
+      navButtons[1].click();
+    });
+    expect(favoritesPanel.getAttribute('aria-hidden')).toBe('false');
+    expect(favoritesPanel.style.visibility).toBe('visible');
+    expect(favoritesPanel.textContent).toContain('已收藏词组');
+    expect(favoritesPanel.textContent).toContain(starredA.expression);
+    expect(favoritesPanel.textContent).toContain(starredB.expression);
+    expect(favoritesPanel.textContent).toContain('发起收藏小测验（2 词）');
+
+    // 5) 发起收藏小测验，验证复用复习卡片控件并走完一次「没记住 -> 记一下，下一张 -> 记住了」闭环
+    const startQuizBtn = Array.from(favoritesPanel.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('发起收藏小测验'),
+    );
+    expect(startQuizBtn).toBeDefined();
+    await act(async () => {
+      startQuizBtn!.click();
+    });
+
+    expect(favoritesPanel.textContent).toContain('收藏小测验 · 共 2 词');
+    expect(favoritesPanel.textContent).toContain('遮中文');
+    expect(favoritesPanel.textContent).toContain('遮英文');
+    expect(favoritesPanel.textContent).toContain('双向混合');
+    expect(favoritesPanel.querySelector('button[aria-label="取消收藏"]')).not.toBeNull();
+
+    const quizForgetBtn = Array.from(favoritesPanel.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('没记住'),
+    );
+    expect(quizForgetBtn).toBeDefined();
+    await act(async () => {
+      quizForgetBtn!.click();
+    });
+
+    const confirmForgotBtn = Array.from(favoritesPanel.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('记一下，下一张'),
+    );
+    expect(confirmForgotBtn).toBeDefined();
+    await act(async () => {
+      confirmForgotBtn!.click();
+    });
+
+    // 完成剩余队列（含回炉项），直至出现结算报告
+    for (let step = 0; step < 6; step += 1) {
+      if (favoritesPanel.textContent?.includes('本轮收藏小测验完成')) break;
+      const stepKnowBtn = Array.from(favoritesPanel.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('记住了'),
+      );
+      if (!stepKnowBtn) break;
+      await act(async () => {
+        stepKnowBtn.click();
+      });
+    }
+    expect(favoritesPanel.textContent).toContain('本轮收藏小测验完成');
+
+    const persistedAfterQuiz = JSON.parse(
+      localStorage.getItem(LOCAL_STORAGE_KEY)!,
+    ) as AppSnapshot;
+    expect(persistedAfterQuiz.reviewRecords.some((r) => r.scope === 'favorites')).toBe(true);
+
+    // 返回收藏列表
+    const backToFavListBtn = Array.from(favoritesPanel.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('返回收藏列表'),
+    );
+    expect(backToFavListBtn).toBeDefined();
+    await act(async () => {
+      backToFavListBtn!.click();
+    });
+    expect(favoritesPanel.textContent).toContain('发起收藏小测验（2 词）');
+
+    // 6) 在收藏列表取消收藏一条，验证移出列表且持久化 starred: false
+    const unstarListBtn = favoritesPanel.querySelector<HTMLButtonElement>(
+      `button[aria-label="取消收藏 ${starredA.expression}"]`,
+    );
+    expect(unstarListBtn).not.toBeNull();
+    await act(async () => {
+      unstarListBtn!.click();
+    });
+    expect(favoritesPanel.textContent).toContain('发起收藏小测验（1 词）');
+    expect(favoritesPanel.textContent).toContain(`已移出收藏：${starredA.expression}`);
+    const persistedAfterUnstar = JSON.parse(
+      localStorage.getItem(LOCAL_STORAGE_KEY)!,
+    ) as AppSnapshot;
+    const targetAfterUnstar = persistedAfterUnstar.phrases.find((p) => p.id === starredA.id)!;
+    expect(targetAfterUnstar.starred).toBe(false);
+
+    // 7) 验证 mergeSnapshots 按 LWW updatedAt 保留收藏状态
+    const localRec = normalizePhraseRecord({
+      ...starredA,
+      starred: false,
+      starredAt: undefined,
+      updatedAt: 2000,
+    });
+    const incomingRec = normalizePhraseRecord({
+      ...starredA,
+      starred: true,
+      starredAt: 5000,
+      updatedAt: 5000,
+    });
+    const mergedNewer = mergeSnapshots(
+      {
+        settings: DEFAULT_APP_SETTINGS,
+        phrases: [localRec],
+        reviewRecords: [],
+        dictCache: {},
+        deletedTombstones: {},
+      },
+      { phrases: [incomingRec] },
+    );
+    expect(mergedNewer.merged.phrases[0].starred).toBe(true);
+    expect(mergedNewer.merged.phrases[0].starredAt).toBe(5000);
+
+    const mergedOlder = mergeSnapshots(
+      {
+        settings: DEFAULT_APP_SETTINGS,
+        phrases: [incomingRec],
+        reviewRecords: [],
+        dictCache: {},
+        deletedTombstones: {},
+      },
+      { phrases: [localRec] },
+    );
+    expect(mergedOlder.merged.phrases[0].starred).toBe(true);
+    expect(mergedOlder.merged.phrases[0].starredAt).toBe(5000);
   });
 });

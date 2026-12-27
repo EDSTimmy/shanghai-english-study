@@ -1,6 +1,6 @@
 [package]
 name = "engstudy"
-version = "1.0.1"
+version = "1.0.3"
 description = "沪英研习 · 科学词组记忆与双语词典 (Android)"
 authors = ["timmy"]
 edition = "2021"
